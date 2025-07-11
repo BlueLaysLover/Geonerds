@@ -1,5 +1,7 @@
 package ws
 
+import "log"
+
 // implements websocket hub
 
 
@@ -22,6 +24,8 @@ func (h *HubStruct) Run() {
 		select {
 		case client := <-h.Register:
 			h.Clients[client] = true
+			log.Println("Client registered ")
+
 		case client := <-h.Unregister:
 			if _, ok := h.Clients[client]; ok {
 				delete(h.Clients, client)

@@ -1,6 +1,9 @@
 package ws
 
 import (
+	"fmt"
+	"log"
+
 	"github.com/gorilla/websocket"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
@@ -23,7 +26,8 @@ func (c *Client) ReadPump() {
 		if err != nil {
 			break
 		}
-		// handle message
+		fmt.Println("reading from the stream " , string(message))
+		
 	}
 
 }
@@ -31,7 +35,13 @@ func (c *Client) ReadPump() {
 // write into the websocket stream 
 func (c *Client) WritePump() {
 	defer c.Conn.Close()
-	for msg := range c.Send {
-		c.Conn.WriteMessage(websocket.TextMessage, msg)
+
+	for msg:= range c.Send{
+		err:= c.Conn.WriteMessage(websocket.TextMessage , msg)
+		if err!=nil{
+			log.Println("Error writing into websockets ")
+			break
+		}
+		
 	}
 }

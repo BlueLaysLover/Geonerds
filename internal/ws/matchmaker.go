@@ -2,6 +2,7 @@ package ws
 
 import (
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
@@ -17,7 +18,9 @@ func createGameRoom(player1 , player2*Client)*models.GameRoom{
 		Status: "active",
 		CreatedAt: time.Now(),
 	}
-		
+	// ab ye jo room bana hai , what to do with it ? hmm 
+
+	return room
 }
 
 
@@ -35,6 +38,7 @@ func Matchmake(client *Client) {
 		waitingQueue = waitingQueue[1:]
 		// Create game room with client & opponent
 
+		log.Println("opponent is :" , opponent)
 	}
 }
 
