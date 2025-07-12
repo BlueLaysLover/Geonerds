@@ -9,7 +9,6 @@ import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
-var waitingQueue []*Client
 
 func createGameRoom(player1 , player2*Client)*models.GameRoom{
 	room:= &models.GameRoom{
@@ -18,29 +17,48 @@ func createGameRoom(player1 , player2*Client)*models.GameRoom{
 		Status: "active",
 		CreatedAt: time.Now(),
 	}
-	// ab ye jo room bana hai , what to do with it ? hmm 
-
 	return room
 }
 
 
+func (h * HubStruct) MatchMaker(){
+	for {
+		player1:= <-h.MatchQueue
 
+		select{
+		case player2:= <-h.MatchQueue:
+		
+			
+			room:= createGameRoom(player1 , player2)			
+			roomMsg:= fmt.Sprintf("Game Room Created %s" , room.Code)
 
+			// give room code info to players individually here
+			select {
+            case player1.Send <- []byte(roomMsg):
+            default:
+                log.Println("Failed to send room info to player1")
+            }
+            
+            select {
+            case player2.Send <- []byte(roomMsg):
+            default:
+                log.Println("Failed to send room info to player2")
+            }
+            
+		case <-time.After(10*time.Second):
+			// no player found for 10 seconds , bot lao yaa disconnect
 
+			h.MatchQueue<-player1
+			log.Println("Matchmaking timeout ")
+			
 
-
-func Matchmake(client *Client) {
-	if len(waitingQueue) == 0 {
-		waitingQueue = append(waitingQueue, client)
-		fmt.Println("queue was empty  , waiting for more players")
-	} else {
-		opponent := waitingQueue[0]
-		waitingQueue = waitingQueue[1:]
-		// Create game room with client & opponent
-
-		log.Println("opponent is :" , opponent)
+		}
 	}
+
 }
+
+
+
 
 
 

@@ -4,16 +4,29 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/ws"
 )
 
+// entry point , hub chala , matchmaker chala  , get that log
 func main() {
 	http.HandleFunc("/match" , ws.HandleWebSocket)
+	// this handle websocket , upgrades the request 101
+	// and client is added into Register channel Hub.register 
+	// writepump and readpump is initialized in the handler as well 
+	
 
 	port := ":8080"
 
 	go ws.Hub.Run()
+	//now Hub is listening to register , broadcast , unregister methods 
+
+
+	go ws.Hub.MatchMaker()
+
+	time.Sleep(100 * time.Millisecond)
+
 	fmt.Println("Server listening on", port)
 	if err := http.ListenAndServe(port, nil); err != nil {
 		log.Fatal("Server error:", err)
