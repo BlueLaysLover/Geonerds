@@ -20,11 +20,10 @@ func HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		log.Println("WebSocket upgrade error:", err)
 		return
 	}
-	log.Println("websocket upgradation done" )
 
 	client := &Client{
 		Conn: conn,
-		Send: make(chan []byte),
+		Send: make(chan []byte , 256 ),
 	}
 	Hub.Register <- client
 
@@ -33,6 +32,10 @@ func HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	time.Sleep(time.Second*1)
 	Hub.Broadcast<- []byte("Hey there new client , this is your backend speaking")
+	
+	log.Println("write done read done , broadcast done ")
+	client.Send<- []byte("everything done right , kindly confirm?")
+
 
 }
 

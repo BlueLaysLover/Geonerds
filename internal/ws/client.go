@@ -14,7 +14,7 @@ type Client struct {
 	Conn     *websocket.Conn
 	UserID   primitive.ObjectID
 	RoomCode string
-	Send     chan []byte
+	Send     chan []byte 
 }
 
 

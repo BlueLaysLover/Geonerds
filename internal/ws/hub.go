@@ -16,10 +16,10 @@ type HubStruct struct {
 
 var Hub = &HubStruct{
 	Clients:    make(map[*Client]bool),
-	Broadcast:  make(chan []byte),
-	Register:   make(chan *Client),
-	Unregister: make(chan *Client),
-	MatchQueue: make(chan * Client),
+	Broadcast:  make(chan []byte, 256 ),
+	Register:   make(chan *Client , 256 ),
+	Unregister: make(chan *Client , 256 ),
+	MatchQueue: make(chan * Client , 256),
 }
 
 
