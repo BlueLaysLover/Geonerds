@@ -2,24 +2,26 @@ package ws
 
 import (
 	"log"
+
+	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 )
 
 // implements websocket hub
 type HubStruct struct {
-	Clients    map[*Client]bool
+	Clients    map[*models.Client]bool
 	Broadcast  chan []byte
-	Register   chan *Client
-	Unregister chan *Client
-	MatchQueue chan *Client
+	Register   chan *models.Client
+	Unregister chan *models.Client
+	MatchQueue chan *models.Client
 }
 
 
 var Hub = &HubStruct{
-	Clients:    make(map[*Client]bool),
+	Clients:    make(map[*models.Client]bool),
 	Broadcast:  make(chan []byte, 256 ),
-	Register:   make(chan *Client , 256 ),
-	Unregister: make(chan *Client , 256 ),
-	MatchQueue: make(chan * Client , 256),
+	Register:   make(chan *models.Client , 256 ),
+	Unregister: make(chan *models.Client , 256 ),
+	MatchQueue: make(chan *models.Client , 256),
 }
 
 

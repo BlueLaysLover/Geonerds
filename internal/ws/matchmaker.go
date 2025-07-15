@@ -10,7 +10,7 @@ import (
 )
 
 
-func createGameRoom(player1 , player2*Client)*models.GameRoom{
+func createGameRoom(player1 , player2*models.Client)*models.GameRoom{
 	room:= &models.GameRoom{
 		Code: GenerateRoomCode(4),
 		Players: []primitive.ObjectID{player1.UserID , player2.UserID},
@@ -20,6 +20,12 @@ func createGameRoom(player1 , player2*Client)*models.GameRoom{
 	return room
 }
 
+// this matchmaker is hardcoded for 2 players only , i can increase the player count by adding 
+// create-a-private-room , join-a-private-room , join-a-random room , but should I do it ? 
+// then GameSession and GameRoom mai jo players field wo hamesha 2 to nhi hogi hmm 
+// what should I do ?
+// max 5 players , with join-a-random-room , and create + join private , man this is the last change 
+// BRO STICK WITH THE MVP come on - aise to nhi ho payga 
 
 func (h * HubStruct) MatchMaker(){
 	for {
@@ -28,7 +34,6 @@ func (h * HubStruct) MatchMaker(){
 		select{
 		case player2:= <-h.MatchQueue:
 		
-			
 			room:= createGameRoom(player1 , player2)			
 			roomMsg:= fmt.Sprintf("Game Room Created %s" , room.Code)
 
@@ -44,6 +49,9 @@ func (h * HubStruct) MatchMaker(){
             default:
                 log.Println("Failed to send room info to player2")
             }
+
+			// match start here , StartGame call karo redis mai answer store karwao 
+			StartGame(room.Code)
             
 		case <-time.After(10*time.Second):
 			// no player found for 10 seconds , bot lao yaa disconnect

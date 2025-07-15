@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 )
 
 var upgrader1 = websocket.Upgrader{
@@ -21,7 +22,7 @@ func HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client := &Client{
+	client := &models.Client{
 		Conn: conn,
 		Send: make(chan []byte , 256 ),
 	}

@@ -2,11 +2,50 @@ package models
 
 import (
 	"encoding/json"
+	"fmt"
+	"log"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
+type Client struct {
+	Conn     *websocket.Conn
+	UserID   primitive.ObjectID
+	RoomCode string
+	Send     chan []byte 
+}
+
+
+
+// read from the websocket stream
+func (c *Client) ReadPump() {
+	defer c.Conn.Close()
+	for {
+		_, message, err := c.Conn.ReadMessage()
+		if err != nil {
+			break
+		}
+		fmt.Println("reading from the stream " , string(message))
+		
+	}
+
+}
+
+// write into the websocket stream 
+func (c Client) WritePump() {
+	defer c.Conn.Close()
+
+	for msg:= range c.Send{
+		err:= c.Conn.WriteMessage(websocket.TextMessage , msg)
+		if err!=nil{
+			log.Println("Error writing into websockets ")
+			break
+		}
+		
+	}
+}
 
 type User struct {
     ID       primitive.ObjectID `bson:"_id,omitempty"`       
@@ -16,11 +55,11 @@ type User struct {
     Losses      int                 `bson:"losses"`
 }
 
-
-
 type GameRoom struct {
-    ID        primitive.ObjectID   `bson:"_id,omitempty"`
-    Code      string               `bson:"code"`         
+    ID        primitive.ObjectID   `bson:"_id,omitempty"`   
+    Code      string               `bson:"code"`     
+    MaxPlayers int                  `bson:"maxplayers"`
+    Creator    *Client              `bson:"creator"`            
     Players   []primitive.ObjectID `bson:"players"`      
     Status    string               `bson:"status"`       // "waiting", "active", "finished"
     CreatedAt time.Time            `bson:"created_at"`
@@ -34,12 +73,13 @@ type FlagQuestion struct {
     FlagImageURL  string             `bson:"flag_image_url"`
     Options       []string           `bson:"options"`         // Four country names
     CorrectIndex  int                `bson:"correct_index"`   // 0 ,1  , 2, 3 
+    CountryCode    string             `bson:"countrycode"`
 }
 
 
 type GameSession struct{
     ID         primitive.ObjectID   `bson:"_id,omitempty"`
-    RoomID     primitive.ObjectID   `bson:"room_id"`
+    RoomCode   string                `bson:"roomcode"`
     Questions  []FlagQuestion       `bson:"questions"`
     Answers    map[string][]int     `bson:"answers"`     // userID -> answer indices
     Scores     map[string]int       `bson:"scores"`      // userID -> score
@@ -70,4 +110,10 @@ type Message struct{
 type AnswerMessage struct{
     AnswerIdx   int `json:"answer_idx"`
     QuestionID  string `json:"questionid"`
+}
+
+
+type Country struct {
+    Code string `json:"code"`
+    Name string `json:"name"`
 }
