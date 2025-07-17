@@ -1,10 +1,13 @@
 package ws
 
 import (
+	"errors"
 	"math/rand"
+	"sync"
 
 	"github.com/sharmaurvik/Flags-Guesser.git/data"
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 
@@ -55,4 +58,84 @@ func ShuffleAndGetCorrectIndex(options []string, correctAnswer string) int {
 	}
 	
 	return 0 // Fallback (shouldn't happen)
+}
+
+
+
+func CreatePrivateRoom(creatorID * primitive.ObjectID , creator * models.Client)*models.GameRoom{
+	code:= GenerateRoomCode(4)
+
+	room:= &models.GameRoom{
+		Code: code,
+		Players: []*models.Client{creator},
+		MaxPlayers: 5,
+		CreatorID: *creatorID,
+		IsPrivate: true,
+		Status: "waiting",
+	}
+
+	Hub.mu.Lock()
+	Hub.PrivateRooms[code] = room
+	Hub.mu.Unlock()
+
+
+	return room 
+}
+
+
+func JoinPrivateRoom(client *models.Client , code string) error{
+
+	Hub.mu.RLock()
+	room , exists := Hub.PrivateRooms[code]
+	Hub.mu.RUnlock()
+
+
+	if !exists || len(room.Players)==5{
+		return errors.New("Cannot Join Room")
+
+	}
+
+	Hub.mu.Lock()
+	defer Hub.mu.Unlock()
+
+	if len(room.Players) ==5 {
+		return errors.New("Room is Full")
+	}
+
+	room.Players= append(room.Players, client)
+	return nil 
+}
+
+
+var PublicRoomsMu sync.RWMutex
+
+func JoinRandomRoom(client *models.Client)*models.GameRoom{
+	
+	PublicRoomsMu.Lock()
+	defer PublicRoomsMu.Unlock()
+
+
+	for _ , room:= range Hub.PublicRooms{
+		if room.Status=="waiting" && len(room.Players) < room.MaxPlayers{
+			
+			room.Players = append(room.Players , client)
+			return room
+
+		}
+	}
+
+	// if no available rooms then create a random room 
+
+	code := GenerateRoomCode(4)
+	room := &models.GameRoom{
+		Code: code,
+		Players: []*models.Client{client},
+		MaxPlayers: 5,
+		IsPrivate: false,
+	}
+
+	Hub.PublicRooms[code] = room
+
+	return room
+	
 }

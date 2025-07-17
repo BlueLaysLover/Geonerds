@@ -13,7 +13,7 @@ import (
 func createGameRoom(player1 , player2*models.Client)*models.GameRoom{
 	room:= &models.GameRoom{
 		Code: GenerateRoomCode(4),
-		Players: []primitive.ObjectID{player1.UserID , player2.UserID},
+		PlayerIDs: []primitive.ObjectID{player1.UserID , player2.UserID},
 		Status: "active",
 		CreatedAt: time.Now(),
 	}

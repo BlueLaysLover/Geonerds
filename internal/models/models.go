@@ -16,9 +16,6 @@ type Client struct {
 	RoomCode string
 	Send     chan []byte 
 }
-
-
-
 // read from the websocket stream
 func (c *Client) ReadPump() {
 	defer c.Conn.Close()
@@ -27,16 +24,12 @@ func (c *Client) ReadPump() {
 		if err != nil {
 			break
 		}
-		fmt.Println("reading from the stream " , string(message))
-		
+		fmt.Println("reading from the stream " , string(message))	
 	}
-
 }
-
 // write into the websocket stream 
 func (c Client) WritePump() {
 	defer c.Conn.Close()
-
 	for msg:= range c.Send{
 		err:= c.Conn.WriteMessage(websocket.TextMessage , msg)
 		if err!=nil{
@@ -46,6 +39,10 @@ func (c Client) WritePump() {
 		
 	}
 }
+
+
+
+
 
 type User struct {
     ID       primitive.ObjectID `bson:"_id,omitempty"`       
@@ -59,20 +56,23 @@ type GameRoom struct {
     ID        primitive.ObjectID   `bson:"_id,omitempty"`   
     Code      string               `bson:"code"`     
     MaxPlayers int                  `bson:"maxplayers"`
-    Creator    *Client              `bson:"creator"`            
-    Players   []primitive.ObjectID `bson:"players"`      
+    CreatorID  primitive.ObjectID   `bson:"creator"`            
+    PlayerIDs   []primitive.ObjectID `bson:"players"` 
+    Players     []*Client                
     Status    string               `bson:"status"`       // "waiting", "active", "finished"
+    IsPrivate   bool                `bson:"isprivate"`    
     CreatedAt time.Time            `bson:"created_at"`
     StartedAt *time.Time           `bson:"started_at,omitempty"`
     EndedAt   *time.Time           `bson:"ended_at,omitempty"`
 }
 
 
+
 type FlagQuestion struct {
     ID            primitive.ObjectID `bson:"_id,omitempty"`
     FlagImageURL  string             `bson:"flag_image_url"`
     Options       []string           `bson:"options"`         // Four country names
-    CorrectIndex  int                `bson:"correct_index"`   // 0 ,1  , 2, 3 
+    CorrectIndex  int                `bson:"correct_index"`   // 0 ,1 , 2, 3 
     CountryCode    string             `bson:"countrycode"`
 }
 
