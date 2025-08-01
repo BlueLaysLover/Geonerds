@@ -3,21 +3,48 @@ package ws
 import (
 	"log"
 	"sync"
+	"time"
 
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 )
 
 // implements websocket hub
 type HubStruct struct {
+	// client management here 
 	Clients    map[*models.Client]bool
+	clientsMu  sync.RWMutex
+
+
+	// Comm channels here 
 	Broadcast  chan []byte
 	Register   chan *models.Client
 	Unregister chan *models.Client
 	MatchQueue chan *models.Client
-	PublicRooms map[string]*models.GameRoom
+
+	// private room management here 
 	PrivateRooms map[string]*models.GameRoom
-	mu 			sync.RWMutex
+	PrivateRoomsMu 			sync.RWMutex
+
+	// public room management here 
+	PublicRooms map[string]*models.GameRoom
+	PublicRoomsMu 			sync.RWMutex
+	
+	// q-uwu based matchmaking 
+
+	waitingPlayers []*models.Client
+	queueMu	sync.RWMutex
+
+	queueTimer *time.Timer
+
+	WaitDuration time.Duration // wait like 15 seonds then game begins
+	
+	maxPlayers int 
+
+	minPlayers int 
+
+
 }
+
 
 
 var Hub = &HubStruct{
@@ -28,7 +55,11 @@ var Hub = &HubStruct{
 	MatchQueue: make(chan *models.Client , 256),
 	PrivateRooms: make(map[string]*models.GameRoom),
 	PublicRooms: make(map[string]*models.GameRoom),	
-	mu : sync.RWMutex{},
+	PrivateRoomsMu : sync.RWMutex{},
+	PublicRoomsMu : sync.RWMutex{},	
+	maxPlayers: 5,
+	minPlayers: 2,
+	
 }
 
 

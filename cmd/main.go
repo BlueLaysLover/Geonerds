@@ -24,6 +24,7 @@ func main() {
 
 
 	go ws.Hub.MatchMaker()
+	// match maker is initialized here , so ab joinrandomrooms private wali
 					
 	time.Sleep(100 * time.Millisecond)
 

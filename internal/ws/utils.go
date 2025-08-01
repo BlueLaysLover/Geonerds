@@ -3,7 +3,7 @@ package ws
 import (
 	"errors"
 	"math/rand"
-	"sync"
+	"time"
 
 	"github.com/sharmaurvik/Flags-Guesser.git/data"
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
@@ -62,7 +62,7 @@ func ShuffleAndGetCorrectIndex(options []string, correctAnswer string) int {
 
 
 
-func CreatePrivateRoom(creatorID * primitive.ObjectID , creator * models.Client)*models.GameRoom{
+func (h * HubStruct)CreatePrivateRoom(creatorID * primitive.ObjectID , creator * models.Client)*models.GameRoom{
 	code:= GenerateRoomCode(4)
 
 	room:= &models.GameRoom{
@@ -74,29 +74,29 @@ func CreatePrivateRoom(creatorID * primitive.ObjectID , creator * models.Client)
 		Status: "waiting",
 	}
 
-	Hub.mu.Lock()
+	Hub.PrivateRoomsMu.Lock()
 	Hub.PrivateRooms[code] = room
-	Hub.mu.Unlock()
+	Hub.PrivateRoomsMu.Unlock()
 
 
 	return room 
 }
 
 
-func JoinPrivateRoom(client *models.Client , code string) error{
+func (h * HubStruct) JoinPrivateRoom(client *models.Client , code string) error{
 
-	Hub.mu.RLock()
+	Hub.PrivateRoomsMu.RLock()
 	room , exists := Hub.PrivateRooms[code]
-	Hub.mu.RUnlock()
+	Hub.PrivateRoomsMu.RUnlock()
 
 
 	if !exists || len(room.Players)==5{
-		return errors.New("Cannot Join Room")
+		return errors.New(" Cannot Join Room")
 
 	}
 
-	Hub.mu.Lock()
-	defer Hub.mu.Unlock()
+	Hub.PrivateRoomsMu.Lock()
+	defer Hub.PrivateRoomsMu.Unlock()
 
 	if len(room.Players) ==5 {
 		return errors.New("Room is Full")
@@ -107,12 +107,11 @@ func JoinPrivateRoom(client *models.Client , code string) error{
 }
 
 
-var PublicRoomsMu sync.RWMutex
 
-func JoinRandomRoom(client *models.Client)*models.GameRoom{
+func (h * HubStruct) JoinRandomRoom(client *models.Client)*models.GameRoom{
 	
-	PublicRoomsMu.Lock()
-	defer PublicRoomsMu.Unlock()
+	Hub.PublicRoomsMu.Lock()
+	defer Hub.PublicRoomsMu.Unlock()
 
 
 	for _ , room:= range Hub.PublicRooms{
@@ -138,4 +137,70 @@ func JoinRandomRoom(client *models.Client)*models.GameRoom{
 
 	return room
 	
+}
+
+
+// utils for handling handlequeuedplayer method 
+
+func (h* HubStruct) flushQueue(){
+	h.queueMu.Lock()
+	defer h.queueMu.Unlock()
+
+	h.flushQueueLocked()
+}
+
+
+func (h* HubStruct) flushQueueLocked(){
+	n:= len(h.waitingPlayers)
+
+	if n> h.maxPlayers{
+		n = h.maxPlayers
+	}
+
+	if n < h.minPlayers{
+		return 
+	}
+
+	group := h.waitingPlayers[:n]
+	h.waitingPlayers = h.waitingPlayers[n:]
+
+	// create and register the new room now 
+
+	code:= GenerateRoomCode(4)
+	room:= &models.GameRoom{
+		Code: code,
+		Players: group,
+		MaxPlayers: h.maxPlayers,
+		IsPrivate: false,
+		Status: "waiting",
+		CreatedAt: time.Now(),
+	
+	}
+
+
+	h.PublicRoomsMu.Lock()
+	h.PublicRooms[code] = room
+	h.PublicRoomsMu.Unlock()
+
+	//
+	go StartGame(room.Code) 
+
+}
+
+
+func ( h * HubStruct) HandleQueuedPlayer(player * models.Client){
+	h.queueMu.Lock()
+	defer h.queueMu.Unlock()
+	
+	h.waitingPlayers = append(h.waitingPlayers, player)
+
+	count:= len(h.waitingPlayers)
+
+	if count==1{
+		h.queueTimer = time.AfterFunc(h.WaitDuration , func() {
+			h.flushQueue()	
+		})
+	}
+
+
 }
