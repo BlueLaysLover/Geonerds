@@ -1,7 +1,9 @@
 package ws
 
 import (
-	"time"
+	"fmt"
+
+	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 )
 
 // this matchmaker is hardcoded for 2 players only , i can increase the player count by adding
@@ -15,26 +17,36 @@ import (
 
 // nahh 5 it is
 
-func (h * HubStruct) MatchMaker(){
 
-	ticker := time.NewTicker(5*time.Second)
-	defer ticker.Stop()
+func (h * HubStruct) MatchmakePlayer (client *models.Client) (*models.GameRoom , error){
+
+	h.PublicRoomsMu.Lock()
+	
 
 
+	// try to join a random non full room 
 
-	for {
-		select {
-		
-		case player:= <-h.MatchQueue :
-		
-		
-		
+	for _ , room := range h.PublicRooms{
+
+		if room.Status == "waiting" && len(room.Players) < room.MaxPlayers{
+			room.Players = append(room.Players, client)
+			client.RoomCode = room.Code	
+			
+			h.PublicRoomsMu.Unlock()
+			
+			return room , nil
+
 		}
-
 	}
 
-}
 
+	// if no available rooms were found , add the player to the matchmaking queue 
+
+	h.PublicRoomsMu.Unlock()
+
+	h.HandleQueuedPlayer(client) // this function have its own locking , so unlock before 
+	return nil , fmt.Errorf("no immediate room found ")
+}
 
 
 

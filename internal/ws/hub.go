@@ -1,6 +1,7 @@
 package ws
 
 import (
+	"fmt"
 	"log"
 	"sync"
 	"time"
@@ -69,6 +70,7 @@ func (h *HubStruct) Run() {
 		case client := <-h.Register:
 			h.Clients[client] = true
 			log.Println("Client registered ")
+
 			h.MatchQueue<- client
 
 
@@ -77,18 +79,54 @@ func (h *HubStruct) Run() {
 		case client := <-h.Unregister:
 			if _, ok := h.Clients[client]; ok {
 				delete(h.Clients, client)		
+
+				// close the clients send channels 
 				close(client.Send)
+
+				// but to remove client , remove from where active rooms ? 
+				// is he in queue , will comeback to this later 
+	
 			}
-
-
 
 		case message := <-h.Broadcast:
+
 			for client := range h.Clients {
-				client.Send <- message
+				select{
+				
+				case client.Send <- message:
+
+				default:
+				// if client sends channel is blocked then deadlocks ... 
+
+					close(client.Send)
+					delete(h.Clients , client)
+					log.Println("Client broadcast send failed  , unregistering")
+				
+			}}
+		
+		
+
+		case clientToMatch := <-h.MatchQueue:
+			log.Println("Client recieved for matchmaking")
+			
+			room , err := h.MatchmakePlayer(clientToMatch)
+
+			if err!=nil{
+				// no immediate room found , added to queue 
+
+				log.Println("Matchmaking not found , added to queue")
+				
+				clientToMatch.Send <- []byte("Youve been added to the matchmaking")
+
+			}else {
+				// client added to room immediately
+
+				log.Printf("Matchmaking done , joined room %s " , room.Code)
+				
+				clientToMatch.Send <- []byte(fmt.Sprintf("Added to room  %s " , room.Code))
+
+
 			}
 
-
-		
-		}
 	}
-}
+}}
