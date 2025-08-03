@@ -32,10 +32,10 @@ func HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	go client.ReadPump()
 
 	time.Sleep(time.Second*1)
-	Hub.Broadcast<- []byte("Hey there new client , this is your backend speaking")
+	// Hub.Broadcast<- []byte("Hey there new client , this is your backend speaking")
 	
-	log.Println("write done read done , broadcast done ")
-	client.Send<- []byte("everything done right , kindly confirm?")
+	// log.Println("write done read done , broadcast done ")
+	// client.Send<- []byte("everything done right , kindly confirm?")
 
 
 }
