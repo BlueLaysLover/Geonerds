@@ -71,6 +71,7 @@ func (h *HubStruct) Run() {
 		case client := <-h.Register:
 			h.Clients[client] = true
 			log.Println("Client registered ")
+			 
 
 			h.MatchQueue<- client
 
@@ -114,16 +115,10 @@ func (h *HubStruct) Run() {
 
 			if err!=nil{
 				// no immediate room found , added to queue 
-				log.Println("what is the error " , err)
-				log.Println("This is the matchqueue present now " , h.MatchQueue)
-				
+				log.Println("MatchmakePlayer failed " , err)				
 				fmt.Printf("Number of players in queue: %d\n", len(h.waitingPlayers))
-				for _, player := range h.waitingPlayers {
-					fmt.Println("Player:", player.UserID)
-				}
 
-				log.Println("Matchmaking not found , added to queue")
-				
+						
 				clientToMatch.Send <- []byte("Youve been added to the matchmaking , joining room failed")
 
 			}else {

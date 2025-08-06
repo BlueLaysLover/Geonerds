@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/ws"
 )
 
@@ -24,7 +23,6 @@ func main() {
 	//now Hub is listening to register , broadcast , unregister methods 
 
 
-	go ws.Hub.MatchmakePlayer(&models.Client{})
 	// match maker is initialized here , so ab joinrandomrooms private wali
 					
 	time.Sleep(100 * time.Millisecond)

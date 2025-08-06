@@ -1,3 +1,7 @@
+// This file upgrades the conn to ws , and registers the client into the Hub , also starts 
+// writepump , readpump for effective communication	
+
+
 package ws
 
 import (

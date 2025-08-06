@@ -5,7 +5,6 @@ import "github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 
 
 
-
 var Countries = []models.Country{
     {Code :"AD", Name:"Andorra"},
     {Code :"AE", Name:"United Arab Emirates"},

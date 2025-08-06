@@ -2,6 +2,7 @@ package ws
 
 import (
 	"fmt"
+	"log"
 
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 )
@@ -17,13 +18,11 @@ import (
 
 // nahh 5 it is
 
-
+// currently this function is dealing with only public rooms , will add the private rooms logic after wards
 func (h * HubStruct) MatchmakePlayer (client *models.Client) (*models.GameRoom , error){
 
 	h.PublicRoomsMu.Lock()
-	
-
-
+		
 	// try to join a random non full room 
 
 	for _ , room := range h.PublicRooms{
@@ -33,7 +32,7 @@ func (h * HubStruct) MatchmakePlayer (client *models.Client) (*models.GameRoom ,
 			client.RoomCode = room.Code	
 			
 			h.PublicRoomsMu.Unlock()
-			
+
 			return room , nil
 
 		}
@@ -44,8 +43,13 @@ func (h * HubStruct) MatchmakePlayer (client *models.Client) (*models.GameRoom ,
 
 	h.PublicRoomsMu.Unlock()
 
+	log.Println("tried MatchMakePlayer , no Public rooms available so creating one")
+	
 	h.HandleQueuedPlayer(client) // this function have its own locking , so unlock before 
+
 	return nil , fmt.Errorf("no immediate room found ")
+
+
 }
 
 

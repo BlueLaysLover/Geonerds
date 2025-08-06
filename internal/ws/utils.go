@@ -2,6 +2,7 @@ package ws
 
 import (
 	"errors"
+	"log"
 	"math/rand"
 	"time"
 
@@ -77,6 +78,8 @@ func (h * HubStruct)CreatePrivateRoom(creatorID * primitive.ObjectID , creator *
 	Hub.PrivateRoomsMu.Lock()
 	Hub.PrivateRooms[code] = room
 	Hub.PrivateRoomsMu.Unlock()
+	
+	log.Printf("Private room %s created by %s \n" , code , creatorID)
 
 
 	return room 
@@ -91,7 +94,7 @@ func (h * HubStruct) JoinPrivateRoom(client *models.Client , code string) error{
 
 
 	if !exists || len(room.Players)==5{
-		return errors.New(" Cannot Join Room")
+		return errors.New(" Cannot Join Room or room does not exist")
 
 	}
 
@@ -103,9 +106,18 @@ func (h * HubStruct) JoinPrivateRoom(client *models.Client , code string) error{
 	}
 
 	room.Players= append(room.Players, client)
+	// update clients room code now 
+	client.RoomCode = room.Code
+
+	log.Printf("Client %s joined private room %s \n" , client.UserID.Hex() ,code)
+	
 	return nil 
 }
 
+
+
+// this function tries to join an existing random public room and if none are available 
+// it creates a new one 
 
 
 func (h * HubStruct) JoinRandomRoom(client *models.Client)*models.GameRoom{
@@ -118,6 +130,10 @@ func (h * HubStruct) JoinRandomRoom(client *models.Client)*models.GameRoom{
 		if room.Status=="waiting" && len(room.Players) < room.MaxPlayers{
 			
 			room.Players = append(room.Players , client)
+			client.RoomCode  = room.Code
+
+			log.Printf("Client joined existing random room %s " , room.Code)
+			
 			return room
 
 		}
@@ -131,9 +147,12 @@ func (h * HubStruct) JoinRandomRoom(client *models.Client)*models.GameRoom{
 		Players: []*models.Client{client},
 		MaxPlayers: 5,
 		IsPrivate: false,
+		CreatorID: client.UserID,
+		CreatedAt: time.Now(),
 	}
 
 	Hub.PublicRooms[code] = room
+	log.Println("NO RANDOM ROOMS OPEN , CREATED A NEW ONE ")
 
 	return room
 	
@@ -152,17 +171,18 @@ func (h* HubStruct) flushQueue(){
 
 func (h* HubStruct) flushQueueLocked(){
 	n:= len(h.waitingPlayers)
-
+	
+	if n < h.minPlayers{
+		log.Println("n is less than h.minplayers , returning from flushqueuelocked")	
+		return 
+	}
 	if n> h.maxPlayers{
 		n = h.maxPlayers
 	}
 
-	if n < h.minPlayers{
-		return 
-	}
 
 	group := h.waitingPlayers[:n]
-	h.waitingPlayers = h.waitingPlayers[n:]
+	h.waitingPlayers = h.waitingPlayers[n:] // remaining players in queue
 
 	// create and register the new room now 
 
@@ -182,8 +202,20 @@ func (h* HubStruct) flushQueueLocked(){
 	h.PublicRooms[code] = room
 	h.PublicRoomsMu.Unlock()
 
-	//
-	go StartGame(room.Code) 
+	// update room code for all the players who joined this 
+
+	for _ , player := range group{
+		player.RoomCode = room.Code
+
+		log.Printf("Player %s assigned a new room %s from queue" , player.UserID.Hex() , room.Code)
+
+	}
+
+	 go StartGame(room.Code) 
+	// dont start game here , start when max players are hit or user voted for "waiting" - to "active /ready idk 
+	                  
+
+	log.Printf("New public room %s created from queue with %d players" , code , n)
 
 }
 
@@ -196,11 +228,41 @@ func ( h * HubStruct) HandleQueuedPlayer(player * models.Client){
 
 	count:= len(h.waitingPlayers)
 
+
+
+	// if this is the first player in the queue , start a timer to flush the queue 
+	// by doing so , this ensures that even if there are not enough players to join  , a game will 
+	// eventually start with the available players after waiting period
+	
 	if count==1{
+		log.Println("First player in the queue added ")	
+
+		
+		if h.queueTimer!=nil{
+			h.queueTimer.Stop() // any previous timer , stop it 
+		}
+
+
 		h.queueTimer = time.AfterFunc(h.WaitDuration , func() {
 			h.flushQueue()	
 		})
+
+
+
+
+	} else if count >= h.minPlayers{
+		
+		if h.queueTimer!=nil{
+
+			h.queueTimer.Stop()
+
+			log.Println("stop the timer , as enough players and flushing now")
+		}
+			
+		h.flushQueueLocked()
+
 	}
 
-
 }
+
+
