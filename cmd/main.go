@@ -6,11 +6,22 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/sharmaurvik/Flags-Guesser.git/data"
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/ws"
 )
 
 // entry point , hub chala , matchmaker chala  , get that log
 func main() {
+	
+	// init database connection ? 
+	data.ConnectDB()
+
+	// init firebase connection
+	data.InitFirebase()
+	
+	fs := http.FileServer(http.Dir("../frontend/public"))
+	http.Handle("/home/", http.StripPrefix("/home", fs))
+
 	http.HandleFunc("/match" , ws.HandleWebSocket)
 	// this handle websocket , upgrades the request 101
 	// and client is added into Register channel Hub.register 

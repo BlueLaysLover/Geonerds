@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>GeoNerds - Auth</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="container">
+      <h1>GeoNerds Login Test</h1>
+
+      <input type="email" id="email" placeholder="Email" />
+      <input type="password" id="password" placeholder="Password" />
+
+      <div class="btn-group">
+        <button onclick="googleLogin()">Google Login</button>
+        <button onclick="twitterLogin()">Twitter Login</button>
+        <button onclick="logout()">Logout</button>
+      </div>
+      <p id="error-message" style="color: red"></p>
+    </div>
+
+    <!-- Firebase App (the core Firebase SDK) -->
+    <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-app-compat.js"></script>
+    <!-- Add Firebase products you want to use -->
+    <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-auth-compat.js"></script>
+
+    <script type="module" src="./auth.js"></script>
+  </body>
+</html>
