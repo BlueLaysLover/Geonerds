@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"time"
@@ -9,6 +10,8 @@ import (
 	"github.com/joho/godotenv"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+
+	"github.com/go-redis/redis/v8"
 )
 
 
@@ -42,5 +45,33 @@ func ConnectDB() *mongo.Client{
 	Client = client
 
 	return client
+
+}
+
+
+
+var ctx = context.Background()
+
+var rdb * redis.Client
+
+
+func InitRedis() {
+
+	rdb = redis.NewClient(&redis.Options{
+		Addr: "localhost:6969",
+		Password: "",
+		DB: 0,
+	})
+
+
+	// pinging the redis server to ensure connection
+	pong , err := rdb.Ping(ctx). Result()
+	if err!= nil {
+		log.Fatalf("Could not connect to Redis : %v" , err)
+
+	} 
+
+	fmt.Println("Connected to redis : " , pong)
+
 
 }

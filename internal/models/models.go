@@ -50,6 +50,7 @@ type User struct {
     Email    string             `bson:"email"`               
     Wins        int                `bson:"wins"`
     Losses      int                 `bson:"losses"`
+    Draws        int                  `bson:"draws"`
 }
 
 type GameRoom struct {
@@ -69,13 +70,12 @@ type GameRoom struct {
 
 
 type FlagQuestion struct {
-    ID            primitive.ObjectID `bson:"_id,omitempty"`
-    FlagImageURL  string             `bson:"flag_image_url"`
-    Options       []string           `bson:"options"`         // Four country names
-    CorrectIndex  int                `bson:"correct_index"`   // 0 ,1 , 2, 3 
-    CountryCode    string             `bson:"countrycode"`
+    FlagImageURL  string             `json:"flag_image_url"`
+    Options       []string           `json:"options"`         // Four country names
+    CorrectIndex  int                `json:"correct_index"`   // 0 ,1 , 2, 3 
+    CorrectAnswer string              `json:"correct_answer"` 
+    CountryCode    string             `json:"countrycode"`
 }
-
 
 type GameSession struct{
     ID         primitive.ObjectID   `bson:"_id,omitempty"`
