@@ -18,6 +18,11 @@ func main() {
 
 	// init firebase connection
 	data.InitFirebase()
+
+	// init redis db 
+	data.InitRedis()
+
+
 	
 	fs := http.FileServer(http.Dir("../frontend/public"))
 	http.Handle("/home/", http.StripPrefix("/home", fs))

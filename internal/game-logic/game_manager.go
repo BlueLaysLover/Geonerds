@@ -146,5 +146,7 @@ func VerifyClientAnswer(client *models.Client , roomcode string , submittedIndex
 
 
 // now to maintain player score 
+// skip this first , get basic login details and some models changes first , and then redis 
+
 
 const scoreKeyPrefix = "game:room_scores"
