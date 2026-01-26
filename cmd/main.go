@@ -12,35 +12,35 @@ import (
 
 // entry point , hub chala , matchmaker chala  , get that log
 func main() {
-	
-	// init database connection ? 
+
+	// init database connection ?
 	data.ConnectDB()
 
 	// init firebase connection
 	data.InitFirebase()
 
-	// init redis db 
+	// init redis db
 	data.InitRedis()
 
+	// var GRM = ws.GlobalRoomManager
 
-	
+	var GCHub = ws.GlobalConnectionHub
+	go GCHub.Run()
+
+	// var GMMHub = ws.GlobalMatchmakerHub
+
 	fs := http.FileServer(http.Dir("../frontend/public"))
 	http.Handle("/home/", http.StripPrefix("/home", fs))
 
-	http.HandleFunc("/match" , ws.HandleWebSocket)
+	http.HandleFunc("/match", ws.HandleWebSocket)
 	// this handle websocket , upgrades the request 101
-	// and client is added into Register channel Hub.register 
-	// writepump and readpump is initialized in the handler as well 
-
+	// and client is added into Register channel Hub.register
+	// writepump and readpump is initialized in the handler as well
 
 	port := ":8080"
 
-	go ws.Hub.Run()
-	//now Hub is listening to register , broadcast , unregister methods 
-
-
 	// match maker is initialized here , so ab joinrandomrooms private wali
-					
+
 	time.Sleep(100 * time.Millisecond)
 
 	fmt.Println("Server listening on", port)
@@ -48,5 +48,3 @@ func main() {
 		log.Fatal("Server error:", err)
 	}
 }
-
-

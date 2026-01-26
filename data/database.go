@@ -14,30 +14,28 @@ import (
 	"github.com/go-redis/redis/v8"
 )
 
-
 var Client *mongo.Client
 
-func ConnectDB() *mongo.Client{
+func ConnectDB() *mongo.Client {
 
-	ctx , cancel:= context.WithTimeout(context.Background() , 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	err:= godotenv.Load("../.env")
-	if err!=nil{
+	err := godotenv.Load("../.env")
+	if err != nil {
 		log.Fatal("Error loading .env file")
 	}
 
-	clientOptions:= options.Client().ApplyURI(os.Getenv("MONGODB_CONNECTION_URL"))
+	clientOptions := options.Client().ApplyURI(os.Getenv("MONGODB_CONNECTION_URL"))
+	client, err := mongo.Connect(ctx, clientOptions)
 
-	client , err := mongo.Connect(ctx , clientOptions)
-
-	if err != nil{
+	if err != nil {
 		log.Fatal(err)
 	}
 
-	err = client.Ping(ctx , nil)
+	err = client.Ping(ctx, nil)
 
-	if err != nil{
+	if err != nil {
 		log.Fatal(err)
 	}
 
@@ -48,30 +46,25 @@ func ConnectDB() *mongo.Client{
 
 }
 
-
-
 var ctx = context.Background()
 
-var rdb * redis.Client
-
+var rdb *redis.Client
 
 func InitRedis() {
 
 	rdb = redis.NewClient(&redis.Options{
-		Addr: "localhost:6969",
+		Addr:     "localhost:6379",
 		Password: "",
-		DB: 0,
+		DB:       0,
 	})
 
-
 	// pinging the redis server to ensure connection
-	pong , err := rdb.Ping(ctx). Result()
-	if err!= nil {
-		log.Fatalf("Could not connect to Redis : %v" , err)
+	pong, err := rdb.Ping(ctx).Result()
+	if err != nil {
+		log.Fatalf("Could not connect to Redis : %v", err)
 
-	} 
+	}
 
-	fmt.Println("Connected to redis : " , pong)
-
+	fmt.Println("Connected to redis : ", pong)
 
 }
