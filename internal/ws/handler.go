@@ -29,7 +29,7 @@ func HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	client := &models.Client{
-		ID:   uuid.NewString(),
+		ID:   uuid.NewString(), // this should be firebase uid eventually
 		Conn: conn,
 		Send: make(chan []byte, 256),
 	}

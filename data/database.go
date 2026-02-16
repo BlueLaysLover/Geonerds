@@ -48,18 +48,18 @@ func ConnectDB() *mongo.Client {
 
 var ctx = context.Background()
 
-var rdb *redis.Client
+var Rdb *redis.Client
 
 func InitRedis() {
 
-	rdb = redis.NewClient(&redis.Options{
+	Rdb = redis.NewClient(&redis.Options{
 		Addr:     "localhost:6379",
 		Password: "",
 		DB:       0,
 	})
 
 	// pinging the redis server to ensure connection
-	pong, err := rdb.Ping(ctx).Result()
+	pong, err := Rdb.Ping(ctx).Result()
 	if err != nil {
 		log.Fatalf("Could not connect to Redis : %v", err)
 

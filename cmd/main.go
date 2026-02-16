@@ -29,6 +29,11 @@ func main() {
 
 	// var GMMHub = ws.GlobalMatchmakerHub
 
+	// Serve the new competitive UI at the root.
+	competitiveUI := http.FileServer(http.Dir("../frontend/geonerd-competitive"))
+	http.Handle("/", competitiveUI)
+
+	// Keep the legacy auth screen available at /home.
 	fs := http.FileServer(http.Dir("../frontend/public"))
 	http.Handle("/home/", http.StripPrefix("/home", fs))
 
