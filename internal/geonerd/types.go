@@ -134,7 +134,7 @@ type RoundRecord struct {
 	// RoomID owns this round.
 	RoomID string
 	// RoundIndex is the 0-based index.
-	RoundIndex int
+	// RoundIndex int , there is no round index in new flow now
 	// QuestionID identifies the generated question.
 	QuestionID string
 	// ModeID is the mode that generated this question.

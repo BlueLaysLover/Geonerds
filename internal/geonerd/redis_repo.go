@@ -76,7 +76,7 @@ func (r *RedisRepository) CreateRoom(ctx context.Context, state RoomState, hostU
 func (r *RedisRepository) AddPlayer(ctx context.Context, roomID, uid string, ttlSeconds int64) error {
 	pipe := r.Rdb.TxPipeline()
 	pipe.SAdd(ctx, RoomPlayersKey(roomID), uid)
-	pipe.HSetNX(ctx, RoomScoresKey(roomID), uid, 0)
+	pipe.HSetNX(ctx, RoomScoresKey(roomID), uid, 0) // without overwriting existing score, reconnecting keeps the score
 	pipe.HSetNX(ctx, RoomStreaksKey(roomID), uid, 0)
 	pipe.SRem(ctx, RoomFinishedKey(roomID), uid)
 	if ttlSeconds > 0 {
@@ -212,6 +212,7 @@ func (r *RedisRepository) GetPlayerState(ctx context.Context, roomID, uid string
 	}
 
 	questionIndex := parseInt(data["question_index"])
+	// i dont think i need this migration , but just in case ...
 	if data["question_index"] == "" && data["round_index"] != "" {
 		questionIndex = parseInt(data["round_index"])
 		// Best-effort migration from the legacy round_index field.
@@ -231,6 +232,7 @@ func (r *RedisRepository) GetPlayerState(ctx context.Context, roomID, uid string
 	return state, nil
 }
 
+// game engine storing question
 // StorePlayerQuestion stores the active question for a player.
 func (r *RedisRepository) StorePlayerQuestion(ctx context.Context, question PlayerQuestion, ttlSeconds int64) error {
 	pipe := r.Rdb.TxPipeline()
@@ -257,6 +259,7 @@ func (r *RedisRepository) StorePlayerQuestion(ctx context.Context, question Play
 	return err
 }
 
+// client retrieving the question
 // GetPlayerQuestion loads the active question for a player.
 func (r *RedisRepository) GetPlayerQuestion(ctx context.Context, roomID, uid string) (PlayerQuestion, error) {
 	data, err := r.Rdb.HGetAll(ctx, RoomPlayerQuestionKey(roomID, uid)).Result()
@@ -299,9 +302,8 @@ func (r *RedisRepository) ClearPlayerQuestion(ctx context.Context, roomID, uid s
 // StoreRound persists the round record to Redis.
 func (r *RedisRepository) StoreRound(ctx context.Context, round RoundRecord, ttlSeconds int64) error {
 	pipe := r.Rdb.TxPipeline()
-	pipe.HSet(ctx, RoomRoundKey(round.RoomID, round.RoundIndex), map[string]interface{}{
+	pipe.HSet(ctx, RoomRoundKey(round.RoomID), map[string]interface{}{
 		"room_id":       round.RoomID,
-		"round_index":   round.RoundIndex,
 		"question_id":   round.QuestionID,
 		"mode_id":       round.ModeID,
 		"payload_json":  round.PayloadJSON,
@@ -314,9 +316,9 @@ func (r *RedisRepository) StoreRound(ctx context.Context, round RoundRecord, ttl
 
 	if ttlSeconds > 0 {
 		expiry := time.Duration(ttlSeconds) * time.Second
-		pipe.Expire(ctx, RoomRoundKey(round.RoomID, round.RoundIndex), expiry)
-		pipe.Expire(ctx, RoomRoundAnswersKey(round.RoomID, round.RoundIndex), expiry)
-		pipe.Expire(ctx, RoomRoundAnsweredKey(round.RoomID, round.RoundIndex), expiry)
+		pipe.Expire(ctx, RoomRoundKey(round.RoomID), expiry)
+		pipe.Expire(ctx, RoomRoundAnswersKey(round.RoomID), expiry)
+		pipe.Expire(ctx, RoomRoundAnsweredKey(round.RoomID), expiry)
 	}
 
 	_, err := pipe.Exec(ctx)
@@ -324,8 +326,8 @@ func (r *RedisRepository) StoreRound(ctx context.Context, round RoundRecord, ttl
 }
 
 // GetRound retrieves a round record from Redis.
-func (r *RedisRepository) GetRound(ctx context.Context, roomID string, roundIndex int) (RoundRecord, error) {
-	data, err := r.Rdb.HGetAll(ctx, RoomRoundKey(roomID, roundIndex)).Result()
+func (r *RedisRepository) GetRound(ctx context.Context, roomID string) (RoundRecord, error) {
+	data, err := r.Rdb.HGetAll(ctx, RoomRoundKey(roomID)).Result()
 	if err != nil {
 		return RoundRecord{}, err
 	}
@@ -335,7 +337,6 @@ func (r *RedisRepository) GetRound(ctx context.Context, roomID string, roundInde
 
 	round := RoundRecord{
 		RoomID:      data["room_id"],
-		RoundIndex:  parseInt(data["round_index"]),
 		QuestionID:  data["question_id"],
 		ModeID:      data["mode_id"],
 		PayloadJSON: data["payload_json"],

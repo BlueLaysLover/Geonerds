@@ -62,18 +62,18 @@ func RoomStreaksKey(roomID string) string {
 
 // RoomRoundKey returns the hash for a specific round in a room.
 // Legacy: the GeoNerd engine now runs per-player questions asynchronously.
-func RoomRoundKey(roomID string, roundIndex int) string {
-	return fmt.Sprintf("%s%s:round:%d", roomPrefix, roomID, roundIndex)
+func RoomRoundKey(roomID string) string {
+	return fmt.Sprintf("%s%s:round:", roomPrefix, roomID)
 }
 
 // RoomRoundAnswersKey returns the hash for storing answers of a round.
-func RoomRoundAnswersKey(roomID string, roundIndex int) string {
-	return fmt.Sprintf("%s%s:round:%d:answers", roomPrefix, roomID, roundIndex)
+func RoomRoundAnswersKey(roomID string) string {
+	return fmt.Sprintf("%s%s:round:answers", roomPrefix, roomID)
 }
 
 // RoomRoundAnsweredKey returns the set to track which users answered a round.
-func RoomRoundAnsweredKey(roomID string, roundIndex int) string {
-	return fmt.Sprintf("%s%s:round:%d:answered", roomPrefix, roomID, roundIndex)
+func RoomRoundAnsweredKey(roomID string) string {
+	return fmt.Sprintf("%s%s:round:answered", roomPrefix, roomID)
 }
 
 // RoomLeaderboardKey returns the room-scoped leaderboard.
