@@ -23,11 +23,6 @@ func main() {
 	// init redis db
 	data.InitRedis()
 
-	engineConfig := geonerd.DefaultEngineConfig()
-	gameEngine := geonerd.NewEngine(data.Rdb, engineConfig)
-
-	GlobalMatchmakerHub := ws.NewMatchmakerHub(gameEngine)
-
 	// var GMMHub = ws.GlobalMatchmakerHub
 
 	// Serve the new competitive UI at the root.
