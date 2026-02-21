@@ -7,7 +7,8 @@ import (
 	"time"
 
 	"github.com/sharmaurvik/Flags-Guesser.git/data"
-	"github.com/sharmaurvik/Flags-Guesser.git/internal/ws"
+	"github.com/sharmaurvik/Flags-Guesser.git/internal/geonerd"
+	"github.com/sharmaurvik/Flags-Guesser.git/internal/geonerd/ws"
 )
 
 // entry point , hub chala , matchmaker chala  , get that log
@@ -22,10 +23,10 @@ func main() {
 	// init redis db
 	data.InitRedis()
 
-	// var GRM = ws.GlobalRoomManager
+	engineConfig := geonerd.DefaultEngineConfig()
+	gameEngine := geonerd.NewEngine(data.Rdb, engineConfig)
 
-	var GCHub = ws.GlobalConnectionHub
-	go GCHub.Run()
+	GlobalMatchmakerHub := ws.NewMatchmakerHub(gameEngine)
 
 	// var GMMHub = ws.GlobalMatchmakerHub
 

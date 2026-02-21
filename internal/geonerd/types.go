@@ -33,6 +33,8 @@ type EngineConfig struct {
 	QuestionsPerGame int
 	// MaxPlayers is the hard cap on room size for matchmaking.
 	MaxPlayers int
+	// MinPlayers is the number of players to matchmake and create a room in lobby phase.
+	MinPlayers int
 	// RoomTTLSeconds is the expiry for all room keys after completion.
 	RoomTTLSeconds int64
 	// AnswerTTLSeconds is the expiry for stored answers after completion.
