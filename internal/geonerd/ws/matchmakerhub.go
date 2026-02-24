@@ -93,7 +93,9 @@ func (m *MatchmakerHub) TryMatch(ctx context.Context, game string) (*geonerd.Roo
 		if _, err := m.Engine.JoinRoom(ctx, room.RoomID, uid); err != nil {
 			return nil, err
 		}
-
+		// Client joins the room.
+		client.InRoom = room.RoomID
+		client.InQueue = ""
 		matchedClients = append(matchedClients, client)
 	}
 
@@ -117,7 +119,7 @@ func (m *MatchmakerHub) Dequeue(ctx context.Context, game string, c *models.Clie
 
 func (m *MatchmakerHub) Run() {
 	log.Println("MatchmakerHub is running...")
-	ticker := time.NewTicker(5 * time.Second)
+	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 
 	for {

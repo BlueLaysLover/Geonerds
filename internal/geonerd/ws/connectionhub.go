@@ -31,7 +31,11 @@ func (h *ConnectionHub) Run() {
 
 		case c := <-h.Unregister:
 
-			//logic to remove the client from the room /queue idk
+			// if c.InRoom != "" {
+			// the user was in a room before disconnecting
+			// the player can reconnect , removing from the room is not a good decision imo
+			// }
+
 			// what if the user was in queue and then he left ,
 			// remove him from the queue as well ,but which game ??
 
@@ -47,11 +51,10 @@ func (h *ConnectionHub) Run() {
 
 				// 	// will add it later , when is h.Unregister is called btw
 
-				// }
-				delete(h.Clients, c.ID)
-				close(c.Send)
-				log.Println("Client unregistered plus channel closed ")
 			}
+			delete(h.Clients, c.ID)
+			close(c.Send)
+			log.Println("Client unregistered plus channel closed ")
 		}
 	}
 }
