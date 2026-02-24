@@ -16,11 +16,11 @@ var upgrader1 = websocket.Upgrader{
 	CheckOrigin:     func(r *http.Request) bool { return true },
 }
 
-var GlobalConnectionHub = NewConnectionHub()
+var GlobalConnectionHub *ConnectionHub
 
 // This function handles the websocket connection upgrade and checks for token/uid based on the enviroment.
 func HandleWebSocket(w http.ResponseWriter, r *http.Request) {
-
+	log.Println("Received WebSocket connection request")
 	var uid string
 	if os.Getenv("ENV") == "DEV" {
 		uid = r.URL.Query().Get("uid")
@@ -29,6 +29,31 @@ func HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "missing uid query parameter", http.StatusBadRequest)
 			return
 		}
+
+		// doing this for testing purpose in dev mode , in prod we will get the uid from the token and verify the token as well
+
+		conn, err := upgrader1.Upgrade(w, r, nil)
+		if err != nil {
+			log.Println("WebSocket upgrade error:", err)
+			return
+		}
+
+		client := &models.Client{
+			ID:   uid, // this should be firebase uid eventually
+			Conn: conn,
+			Send: make(chan []byte, 256),
+		}
+		GlobalConnectionHub.Register <- client
+
+		log.Println("client send to the global hub register channel")
+
+		newclient := &WSClient{
+			Client: client,
+		}
+
+		go newclient.WritePump()
+		go newclient.ReadPump()
+
 	} else {
 		// in production , check for token , and get uid from it
 		token := r.URL.Query().Get("token")

@@ -49,6 +49,7 @@ type EngineConfig struct {
 func DefaultEngineConfig() EngineConfig {
 	return EngineConfig{
 		QuestionsPerGame:           15,
+		MinPlayers:                 3,
 		MaxPlayers:                 8,
 		RoomTTLSeconds:             60 * 60,
 		AnswerTTLSeconds:           60 * 60,

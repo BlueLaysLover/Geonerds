@@ -3,11 +3,11 @@ package ws
 import (
 	"context"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
 	"github.com/go-redis/redis/v8"
-	"github.com/sharmaurvik/Flags-Guesser.git/data"
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/geonerd"
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 )
@@ -19,11 +19,13 @@ type SocketHandler struct {
 }
 
 type MatchmakerHub struct {
-	// Queues contains waiting list of clients for each game type
+	// Queues contls ains waiting list of clients for each game type
 	Queues map[string][]*models.Client
 	Engine *geonerd.Engine
 	mu     sync.Mutex
 }
+
+var GlobalMatchmakerHub *MatchmakerHub
 
 // Create a new MatchmakerHub instance
 func NewMatchmakerHub(Engine *geonerd.Engine) *MatchmakerHub {
@@ -33,15 +35,12 @@ func NewMatchmakerHub(Engine *geonerd.Engine) *MatchmakerHub {
 	}
 }
 
-var engineConfig = geonerd.DefaultEngineConfig()
-var gameEngine = geonerd.NewEngine(data.Rdb, engineConfig)
-
-var GlobalMatchmakerHub = NewMatchmakerHub(gameEngine)
-
-// Enqueue adds a client to the waiting queue for a specific game type.
+// Enqueue adds a client to the waiting queue for a specific game type
 func (m *MatchmakerHub) Enqueue(ctx context.Context, game string, c *models.Client) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	c.InQueue = game
 
 	nowMs := float64(time.Now().UnixMilli())
 	key := fmt.Sprintf("queue:%s", game)
@@ -51,6 +50,7 @@ func (m *MatchmakerHub) Enqueue(ctx context.Context, game string, c *models.Clie
 	}).Err()
 }
 
+// TryMatch checks if there are enough players in the queue to start a game , if yes then it pops the players from the queue and creates a room for them and adds them into the room and return the room state else nil
 func (m *MatchmakerHub) TryMatch(ctx context.Context, game string) (*geonerd.RoomState, error) {
 	key := fmt.Sprintf("queue:%s", game)
 
@@ -59,10 +59,16 @@ func (m *MatchmakerHub) TryMatch(ctx context.Context, game string) (*geonerd.Roo
 		return nil, nil // Not enough players to start a game
 	}
 
+	log.Println("Players in queue for game ", game, count)
+
 	//getting the ids of the players in the queue
 	players, err := m.Engine.Rdb.ZPopMin(ctx, key, int64(m.Engine.Config.MinPlayers)).Result()
 	if err != nil {
 		return nil, err
+	}
+	log.Println("Players dequeued for game /matchmaking", game, players)
+	if len(players) == 0 {
+		return nil, nil // No players found in the queue
 	}
 
 	hostUID := players[0].Member.(string)
@@ -93,10 +99,42 @@ func (m *MatchmakerHub) TryMatch(ctx context.Context, game string) (*geonerd.Roo
 
 	// code coming here , means sucessfully create a room and added some players
 	// room in the lobby phase , now we need to send the message to all the clients in the room about the room creation and then they can start the game when they are ready
-
-	for _, client := range matchedClients {
-		//send message regarding the matchmaking
-	}
+	log.Println("matchmaking successful, room created with id:", room.RoomID, game)
+	// for _, client := range matchedClients {
+	// 	//send message regarding the matchmaking
+	// }
 
 	return &room, nil
+}
+
+func (m *MatchmakerHub) Dequeue(ctx context.Context, game string, c *models.Client) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := fmt.Sprintf("queue:%s", game)
+	return m.Engine.Rdb.ZRem(ctx, key, c.ID).Err()
+}
+
+func (m *MatchmakerHub) Run() {
+	log.Println("MatchmakerHub is running...")
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			supportedGames := []string{"flag", "capital"}
+			for _, game := range supportedGames {
+
+				room, err := m.TryMatch(context.Background(), game)
+				if err != nil {
+					log.Println("Error trying to match players for game", game, ":", err)
+					continue
+				}
+				if room != nil {
+					log.Println("Match found for game", game, "Room ID:", room.RoomID)
+				}
+			}
+		}
+	}
 }

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"time"
 
 	"github.com/sharmaurvik/Flags-Guesser.git/data"
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/geonerd"
@@ -23,7 +22,16 @@ func main() {
 	// init redis db
 	data.InitRedis()
 
-	// var GMMHub = ws.GlobalMatchmakerHub
+	//Initializing all the hubs and matchmakers
+
+	ws.GlobalConnectionHub = ws.NewConnectionHub()
+	go ws.GlobalConnectionHub.Run()
+
+	var EngineConfig = geonerd.DefaultEngineConfig()
+	var GameEngine = geonerd.NewEngine(data.Rdb, EngineConfig)
+
+	ws.GlobalMatchmakerHub = ws.NewMatchmakerHub(GameEngine)
+	go ws.GlobalMatchmakerHub.Run()
 
 	// Serve the new competitive UI at the root.
 	competitiveUI := http.FileServer(http.Dir("../frontend/geonerd-competitive"))
@@ -39,10 +47,6 @@ func main() {
 	// writepump and readpump is initialized in the handler as well
 
 	port := ":8080"
-
-	// match maker is initialized here , so ab joinrandomrooms private wali
-
-	time.Sleep(100 * time.Millisecond)
 
 	fmt.Println("Server listening on", port)
 	if err := http.ListenAndServe(port, nil); err != nil {

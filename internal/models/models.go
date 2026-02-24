@@ -10,16 +10,18 @@ import (
 )
 
 type Client struct {
-	ID       string // unique id for client connection
-	Conn     *websocket.Conn
-	UserID   primitive.ObjectID
-	RoomCode string
-	Send     chan []byte
+	ID   string          // unique id for client connection , UID from firebase
+	Conn *websocket.Conn // Websocket connection for this client
+
+	UserID primitive.ObjectID // Maybe mongoDB reference to the user document
+
+	RoomCode string      // current room code the client is in  , can be empty if not in any room.
+	Send     chan []byte // channel to send messages to the client
 
 	// websocket
-	InQueue bool   `bson:"inqueue"`
-	InRoom  bool   `bson:"inroom"`
-	RoomID  string `bson:"roomid"`
+	InQueue string `bson:"inqueue"` // will store the "game" , client requested to queue in .
+
+	InRoom string `bson:"inroom"` // will store the "roomid" , client requested to join , RoomCode is the next state after joining.
 }
 
 type Message struct {

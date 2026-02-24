@@ -1,7 +1,9 @@
 package ws
 
 import (
+	"context"
 	"log"
+	"time"
 
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 )
@@ -29,11 +31,27 @@ func (h *ConnectionHub) Run() {
 
 		case c := <-h.Unregister:
 
-			//logic to remove the client from the room /queue idk 
+			//logic to remove the client from the room /queue idk
+			// what if the user was in queue and then he left ,
+			// remove him from the queue as well ,but which game ??
 
-			delete(h.Clients, c.ID)
-			close(c.Send)
-			log.Println("Client unregistered plus channel closed ")
+			// the user was in the queue before disconnecting
+
+			ctx, _ := context.WithTimeout(context.Background(), 5*time.Second)
+			err := GlobalMatchmakerHub.Dequeue(ctx, c.InQueue, c)
+			if err != nil {
+				log.Println("Error dequeuing client:", err)
+
+				// if c.RoomCode != "" {
+				// 	// the user was in a room before disconnecting
+
+				// 	// will add it later , when is h.Unregister is called btw
+
+				// }
+				delete(h.Clients, c.ID)
+				close(c.Send)
+				log.Println("Client unregistered plus channel closed ")
+			}
 		}
 	}
 }

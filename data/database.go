@@ -58,6 +58,12 @@ func InitRedis() {
 		DB:       0,
 	})
 
+	err := Rdb.FlushAll(ctx).Err()
+	if err != nil {
+		log.Fatalf("Could not flush Redis : %v", err)
+
+	}
+
 	// pinging the redis server to ensure connection
 	pong, err := Rdb.Ping(ctx).Result()
 	if err != nil {
@@ -65,6 +71,6 @@ func InitRedis() {
 
 	}
 
-	fmt.Println("Connected to redis : ", pong)
+	fmt.Println("Connected to redis + Data Flushed : ", pong)
 
 }
