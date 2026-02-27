@@ -439,7 +439,6 @@ func (r *RedisRepository) DeleteRoom(ctx context.Context, roomID string) error {
 	if len(keys) == 0 {
 		return nil
 	}
-
 	return r.Rdb.Del(ctx, keys...).Err()
 }
 
@@ -512,7 +511,7 @@ local finishedKey = KEYS[8]
 local uid = ARGV[1]
 local questionIndex = ARGV[2]
 local answerJSON = ARGV[3]
-local scoreDelta = tonumber(ARGV[4])
+local scoreDelta = tonumber(ARGV[4]) 
 local nowMs = ARGV[5]
 local newStreak = ARGV[6]
 local newQuestionIndex = ARGV[7]
@@ -640,4 +639,19 @@ func parseFloat(value string) float64 {
 		return 0
 	}
 	return parsed
+}
+
+// QuestionPayload into JSON , and used to store all the preloaded question in the Redis
+func (r *RedisRepository) StoreRoomQuestions(ctx context.Context, roomID string, questionsJSON []string, ttl int) error {
+
+	key := RoomKey(roomID) + ":questions"
+
+	return r.Rdb.RPush(ctx, key, questionsJSON).Err()
+
+}
+
+// Fetches question at a particular index ,  need to be used smartly by the room-manager tho.
+func (r *RedisRepository) GetQuestionAtIndex(ctx context.Context, roomID string, index int) (string, error) {
+	key := RoomKey(roomID) + ":questions"
+	return r.Rdb.LIndex(ctx, key, int64(index)).Result()
 }

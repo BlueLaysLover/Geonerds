@@ -30,6 +30,8 @@ func main() {
 	var EngineConfig = geonerd.DefaultEngineConfig()
 	var GameEngine = geonerd.NewEngine(data.Rdb, EngineConfig)
 
+	ws.GlobalRoomManager = geonerd.NewRoomManager(GameEngine)
+
 	ws.GlobalMatchmakerHub = ws.NewMatchmakerHub(GameEngine)
 	go ws.GlobalMatchmakerHub.Run()
 

@@ -49,7 +49,7 @@ func (h *ConnectionHub) Run() {
 				// if c.RoomCode != "" {
 				// 	// the user was in a room before disconnecting
 
-				// 	// will add it later , when is h.Unregister is called btw
+				// 	// will add it later , when is h.Unregister is called btw??
 
 			}
 			delete(h.Clients, c.ID)

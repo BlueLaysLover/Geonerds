@@ -26,9 +26,14 @@ type Client struct {
 
 type Message struct {
 	Type    string          `json:"type"`
-	Game    string          `json:"game,omitempty"`
-	RoomID  string          `json:"room_id,omitempty"`
-	Payload json.RawMessage `json:"payload,omitempty"`
+	Game    string          `json:"game"`
+	RoomID  string          `json:"room_id"`
+	Payload json.RawMessage `json:"payload"`
+}
+
+type AnswerSubmissionPayload struct {
+	QuestionIndex int    `json:"question_index"`
+	Answer        string `json:"answer"`
 }
 
 type User struct {

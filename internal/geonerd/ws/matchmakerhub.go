@@ -26,6 +26,7 @@ type MatchmakerHub struct {
 }
 
 var GlobalMatchmakerHub *MatchmakerHub
+var GlobalRoomManager *geonerd.RoomManager
 
 // Create a new MatchmakerHub instance
 func NewMatchmakerHub(Engine *geonerd.Engine) *MatchmakerHub {
@@ -97,15 +98,38 @@ func (m *MatchmakerHub) TryMatch(ctx context.Context, game string) (*geonerd.Roo
 		client.InRoom = room.RoomID
 		client.InQueue = ""
 		matchedClients = append(matchedClients, client)
+
+		//RoomManager
+
+		GlobalRoomManager.AddClientToRoom(room.RoomID, client)
+
 	}
 
+	// A timer for the room , room can also start if all players are ready.
+	time.AfterFunc(7*time.Second, func() {
+
+		ctx = context.Background()
+		state, err := GlobalRoomManager.GetRoomState(ctx, room.RoomID)
+
+		if err != nil {
+			log.Fatal("Failed to retrieve room state :", err)
+		}
+
+		if state.Phase == geonerd.RoomPhaseLobby {
+			// If the room is still in the lobby phase, we can start the game
+			if err := GlobalRoomManager.StartGame(room.RoomID); err != nil {
+				log.Fatal("Failed to start game:", err)
+			}
+		}
+
+	})
 	// code coming here , means sucessfully create a room and added some players
 	// room in the lobby phase , now we need to send the message to all the clients in the room about the room creation and then they can start the game when they are ready
 	log.Println("matchmaking successful, room created with id:", room.RoomID, game)
 	// for _, client := range matchedClients {
 	// 	//send message regarding the matchmaking
 	// }
-
+	GlobalRoomManager.BroadcastToRoom(room.RoomID, "room_created", room)
 	return &room, nil
 }
 

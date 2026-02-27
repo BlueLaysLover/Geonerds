@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/sharmaurvik/Flags-Guesser.git/internal/geonerd"
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 )
 
@@ -86,6 +87,49 @@ func (c *WSClient) ReadPump() {
 				Game:    msg.Game,
 				Payload: json.RawMessage(`{"message": "You have been removed from the matchmaking queue."}`),
 			}
+			ackBytes, _ := json.Marshal(ack)
+			c.Client.Send <- ackBytes
+
+		case "Answer_Submission":
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			log.Println("Answer incoming from client", c.Client.ID)
+
+			nowms, err := GlobalMatchmakerHub.Engine.Repo.NowMs(ctx)
+			if err != nil {
+				log.Println("Error getting universal redis time:", err)
+			}
+
+			var p models.AnswerSubmissionPayload
+
+			if err := json.Unmarshal(msg.Payload, &p); err != nil {
+				log.Println("Invalid answer submission payload", err)
+				return
+			}
+
+			answerSubmission := geonerd.AnswerSubmission{
+				UID:           c.Client.ID,
+				RoomID:        c.Client.RoomCode,
+				QuestionIndex: p.QuestionIndex,
+				Answer:        p.Answer,
+				SentAtMs:      nowms,
+			}
+
+			answerrecord, err := GlobalMatchmakerHub.Engine.SubmitAnswer(ctx, answerSubmission, c.Client)
+			if err != nil {
+				log.Println("Error submitting answer:", err)
+				return
+			}
+
+			log.Println("Answer submitted successfully:", answerrecord)
+
+			ack := models.Message{
+				Type:    "Answer_Submission",
+				Game:    msg.Game,
+				Payload: json.RawMessage("answer to submit hogya , lets see"),
+			}
+
 			ackBytes, _ := json.Marshal(ack)
 			c.Client.Send <- ackBytes
 
