@@ -5,26 +5,23 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"math/rand"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/go-redis/redis/v8"
 	"github.com/google/uuid"
-	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 )
 
 // Engine orchestrates the GeoNerd game loop using Redis as shared state.
 type Engine struct {
-	// Rdb is the Redis client used for all state operations.
-	Rdb *redis.Client
-	// Repo provides the Redis persistence helpers and Lua scripts.
-	Repo *RedisRepository
-
-	// Modes stores the registered game modes.
-	Modes *ModeRegistry
-	// Config controls room sizes, TTLs, and question counts.
-	Config EngineConfig
-	// ScoreConfig configures the scoring algorithm.
+	Rdb         *redis.Client
+	Repo        *RedisRepository
+	Modes       *ModeRegistry
+	Config      EngineConfig
 	ScoreConfig ScoreConfig
+	RateLimiter *RateLimiter
 }
 
 // NewEngine constructs a fully wired engine with default modes and catalogs.
@@ -40,7 +37,6 @@ func NewEngine(rdb *redis.Client, config EngineConfig) *Engine {
 	if config.QuestionsPerGame == 0 {
 		config = DefaultEngineConfig()
 	}
-	// this ensures that engine always run with valid config , 0 questions par playable state nahi hoga
 
 	return &Engine{
 		Rdb:         rdb,
@@ -48,44 +44,134 @@ func NewEngine(rdb *redis.Client, config EngineConfig) *Engine {
 		Modes:       modes,
 		Config:      config,
 		ScoreConfig: DefaultScoreConfig(),
+		RateLimiter: NewRateLimiter(rdb),
 	}
 }
 
-// CreateRoom creates a new room and registers the host as the first player.
-func (e *Engine) CreateRoom(ctx context.Context, hostUID, modeID string, maxPlayers int) (RoomState, error) {
+// ---------------------------------------------------------------------------
+// Short room code generation
+// ---------------------------------------------------------------------------
+
+const roomCodeChars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+func generateShortCode() string {
+	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	code := make([]byte, 5)
+	for i := range code {
+		code[i] = roomCodeChars[rng.Intn(len(roomCodeChars))]
+	}
+	return string(code)
+}
+
+// ---------------------------------------------------------------------------
+// Room creation
+// ---------------------------------------------------------------------------
+
+// CreatePracticeRoom creates a practice room for a specific mode.
+func (e *Engine) CreatePracticeRoom(ctx context.Context, hostUID, modeID string, maxPlayers int) (RoomState, error) {
 	if hostUID == "" {
 		return RoomState{}, errors.New("host uid required")
 	}
-
 	if _, err := e.Modes.MustGet(modeID); err != nil {
 		return RoomState{}, err
 	}
-
-	// if maxPlayers parameter is weird , fall back to the default
 	if maxPlayers <= 0 {
 		maxPlayers = e.Config.MaxPlayers
 	}
 
-	//time.Now() cannot be used because the backend servers may have different clocks , and Game Time = Redis Time obviously
 	nowMs, err := e.Repo.NowMs(ctx)
 	if err != nil {
 		return RoomState{}, err
 	}
 
 	state := RoomState{
-		RoomID:  uuid.NewString(),
-		ModeID:  modeID,
-		HostUID: hostUID,
-		Phase:   RoomPhaseLobby,
-		// RoundIndex:       0, well each player will have their own round index , so no need of this here
-		QuestionsPerGame: e.Config.QuestionsPerGame,
+		RoomID:           uuid.NewString(),
+		RoomCode:         generateShortCode(),
+		RoomType:         RoomTypePractice,
+		ModeID:           modeID,
+		HostUID:          hostUID,
+		Phase:            RoomPhaseLobby,
+		QuestionsPerGame: 0, // 0 = infinite practice
 		MaxPlayers:       maxPlayers,
+		IsPublic:         true,
 		CreatedAtMs:      nowMs,
 		LastActivityMs:   nowMs,
 	}
-	// phase is the highlevel cycle of the room , like lobby , countdown , question , GameOver etc
 
 	if err := e.Repo.CreateRoom(ctx, state, hostUID, e.Config.RoomTTLSeconds); err != nil {
+		return RoomState{}, err
+	}
+	return state, nil
+}
+
+// CreateCustomRoom creates a room with user-specified settings (mode, public/private).
+func (e *Engine) CreateCustomRoom(ctx context.Context, hostUID, modeID string, isPublic bool, maxPlayers int) (RoomState, error) {
+	if hostUID == "" {
+		return RoomState{}, errors.New("host uid required")
+	}
+	if _, err := e.Modes.MustGet(modeID); err != nil {
+		return RoomState{}, err
+	}
+	if maxPlayers <= 0 {
+		maxPlayers = e.Config.MaxPlayers
+	}
+
+	nowMs, err := e.Repo.NowMs(ctx)
+	if err != nil {
+		return RoomState{}, err
+	}
+
+	state := RoomState{
+		RoomID:           uuid.NewString(),
+		RoomCode:         generateShortCode(),
+		RoomType:         RoomTypePractice,
+		ModeID:           modeID,
+		HostUID:          hostUID,
+		Phase:            RoomPhaseLobby,
+		QuestionsPerGame: 0,
+		MaxPlayers:       maxPlayers,
+		IsPublic:         isPublic,
+		CreatedAtMs:      nowMs,
+		LastActivityMs:   nowMs,
+	}
+
+	if err := e.Repo.CreateRoom(ctx, state, hostUID, e.Config.RoomTTLSeconds); err != nil {
+		return RoomState{}, err
+	}
+	return state, nil
+}
+
+// CreateCompetitiveRoom creates a 1v1 competitive room with mixed modes.
+func (e *Engine) CreateCompetitiveRoom(ctx context.Context, player1UID, player2UID string) (RoomState, error) {
+	if player1UID == "" || player2UID == "" {
+		return RoomState{}, errors.New("both player UIDs required")
+	}
+
+	nowMs, err := e.Repo.NowMs(ctx)
+	if err != nil {
+		return RoomState{}, err
+	}
+
+	state := RoomState{
+		RoomID:           uuid.NewString(),
+		RoomCode:         generateShortCode(),
+		RoomType:         RoomTypeCompetitive,
+		ModeID:           "competitive",
+		HostUID:          player1UID,
+		Phase:            RoomPhaseLobby,
+		QuestionsPerGame: e.Config.CompetitiveQuestionsCount,
+		MaxPlayers:       2,
+		IsPublic:         false,
+		CreatedAtMs:      nowMs,
+		LastActivityMs:   nowMs,
+	}
+
+	if err := e.Repo.CreateRoom(ctx, state, player1UID, e.Config.RoomTTLSeconds); err != nil {
+		return RoomState{}, err
+	}
+
+	// Add player2
+	if err := e.Repo.AddPlayer(ctx, state.RoomID, player2UID, e.Config.RoomTTLSeconds); err != nil {
 		return RoomState{}, err
 	}
 
@@ -93,7 +179,6 @@ func (e *Engine) CreateRoom(ctx context.Context, hostUID, modeID string, maxPlay
 }
 
 // JoinRoom adds a player to an existing room.
-// This is also a legacy function i think?? , now the room manager manages the joining.
 func (e *Engine) JoinRoom(ctx context.Context, roomID, uid string) (RoomState, error) {
 	if roomID == "" || uid == "" {
 		return RoomState{}, errors.New("room id and uid required")
@@ -126,198 +211,328 @@ func (e *Engine) JoinRoom(ctx context.Context, roomID, uid string) (RoomState, e
 	return state, nil
 }
 
-// SetReady marks a player as ready and starts the game if all are ready.
-// func (e *Engine) SetReady(ctx context.Context, roomID, uid string) (bool, error) {
-// 	if err := e.Repo.SetReady(ctx, roomID, uid, e.Config.RoomTTLSeconds); err != nil {
-// 		return false, err
-// 	}
+// ---------------------------------------------------------------------------
+// Question generation — pre-loads all questions into Redis
+// ---------------------------------------------------------------------------
 
-// 	playerCount, readyCount, err := e.Repo.PlayerAndReadyCounts(ctx, roomID)
-// 	if err != nil {
-// 		return false, err
-// 	}
-
-// 	// Start the game only when every player is ready.
-// 	if playerCount > 0 && playerCount == readyCount {
-// 		if err := e.StartGame(ctx, roomID); err != nil {
-// 			return false, err
-// 		}
-// 		return true, nil
-// 	}
-
-// 	return false, nil
-// }
-
-// StartGame transitions the room into the first round.
-// // Legacyyyyyy
-// func (e *Engine) StartGame(ctx context.Context, roomID string) error {
-// 	state, err := e.Repo.GetRoomState(ctx, roomID)
-// 	if err != nil {
-// 		return err
-// 	}
-
-// 	if state.Phase != RoomPhaseLobby {
-// 		return errors.New("room not in lobby state")
-// 	}
-
-// 	state.Phase = RoomPhaseInRound
-
-// 	if err := e.Repo.UpdateRoomState(ctx, state, e.Config.RoomTTLSeconds); err != nil {
-// 		return err
-// 	}
-
-// 	_, err = e.StartRound(ctx, roomID)
-// 	return err
-// }
-
-// Questino
-func (e *Engine) QuestionJSON(ctx context.Context, roomID string) ([]string, error) {
+// GenerateAndStoreQuestions generates questions for a room and stores them in Redis.
+// For practice rooms: uses the room's mode.
+// For competitive rooms: uses a mix of all registered modes.
+func (e *Engine) GenerateAndStoreQuestions(ctx context.Context, roomID string) error {
 	state, err := e.Repo.GetRoomState(ctx, roomID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	if state.Phase != RoomPhaseInRound {
-		return nil, errors.New("room not in round phase")
+	nowMs, err := e.Repo.NowMs(ctx)
+	if err != nil {
+		return err
+	}
+
+	count := state.QuestionsPerGame
+	if count == 0 {
+		count = 20 // initial batch for infinite practice
+	}
+	var questions []string
+
+	if state.RoomType == RoomTypeCompetitive {
+		// Competitive: mix of all modes
+		modeIDs := e.Modes.AllIDs()
+		if len(modeIDs) == 0 {
+			return errors.New("no modes registered")
+		}
+		rng := NewRNG()
+		for i := 0; i < count; i++ {
+			modeID := modeIDs[rng.Intn(len(modeIDs))]
+			mode, _ := e.Modes.MustGet(modeID)
+			q, err := mode.Generate(ctx, 1.0+float64(i)*0.05) // slowly ramp difficulty
+			if err != nil {
+				return err
+			}
+			stored := StoredQuestion{
+				QuestionID:  q.ID,
+				ModeID:      q.ModeID,
+				PayloadJSON: string(q.Payload),
+				AnswerKey:   q.AnswerKey,
+				Difficulty:  q.Difficulty,
+				TimeLimitMs: q.TimeLimitMs,
+				CreatedAtMs: nowMs,
+			}
+			jsonData, err := json.Marshal(stored)
+			if err != nil {
+				return err
+			}
+			questions = append(questions, string(jsonData))
+		}
+	} else {
+		// Practice: single mode
+		mode, err := e.Modes.MustGet(state.ModeID)
+		if err != nil {
+			return err
+		}
+		for i := 0; i < count; i++ {
+			q, err := mode.Generate(ctx, 1.0)
+			if err != nil {
+				return err
+			}
+			stored := StoredQuestion{
+				QuestionID:  q.ID,
+				ModeID:      q.ModeID,
+				PayloadJSON: string(q.Payload),
+				AnswerKey:   q.AnswerKey,
+				Difficulty:  q.Difficulty,
+				TimeLimitMs: q.TimeLimitMs,
+				CreatedAtMs: nowMs,
+			}
+			jsonData, err := json.Marshal(stored)
+			if err != nil {
+				return err
+			}
+			questions = append(questions, string(jsonData))
+		}
+	}
+
+	return e.Repo.StoreRoomQuestions(ctx, roomID, questions, int(e.Config.RoomTTLSeconds))
+}
+
+// AppendQuestions generates additional questions for a room and appends them to Redis.
+// Used for infinite practice mode.
+func (e *Engine) AppendQuestions(ctx context.Context, roomID string, count int) error {
+	state, err := e.Repo.GetRoomState(ctx, roomID)
+	if err != nil {
+		return err
+	}
+
+	nowMs, err := e.Repo.NowMs(ctx)
+	if err != nil {
+		return err
 	}
 
 	mode, err := e.Modes.MustGet(state.ModeID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	var questionTrack []string
-
-	for i := 0; i < state.QuestionsPerGame; i++ {
-		question, err := mode.Generate(ctx, 1)
+	var questions []string
+	for i := 0; i < count; i++ {
+		q, err := mode.Generate(ctx, 1.0)
 		if err != nil {
-			return nil, err
+			return err
 		}
-
-		nowMs, err := e.Repo.NowMs(ctx)
-		if err != nil {
-			return nil, err
-		}
-
-		round := RoundRecord{
-			RoomID:      roomID,
-			QuestionID:  question.ID,
-			ModeID:      question.ModeID,
-			PayloadJSON: string(question.Payload),
-			AnswerKey:   question.AnswerKey,
-			Difficulty:  question.Difficulty,
-			TimeLimitMs: question.TimeLimitMs,
-			DeadlineMs:  nowMs + question.TimeLimitMs,
+		stored := StoredQuestion{
+			QuestionID:  q.ID,
+			ModeID:      q.ModeID,
+			PayloadJSON: string(q.Payload),
+			AnswerKey:   q.AnswerKey,
+			Difficulty:  q.Difficulty,
+			TimeLimitMs: q.TimeLimitMs,
 			CreatedAtMs: nowMs,
 		}
-
-		jsonData, err := json.Marshal(round)
+		jsonData, err := json.Marshal(stored)
 		if err != nil {
-			log.Println("Error Marshalling question into json data")
-			return nil, err
+			return err
 		}
-
-		questionTrack = append(questionTrack, string(jsonData))
-
+		questions = append(questions, string(jsonData))
 	}
 
-	return questionTrack, nil
-
+	return e.Repo.AppendRoomQuestions(ctx, roomID, questions, int(e.Config.RoomTTLSeconds))
 }
 
-// CloseRound ends the active round and advances the room state.
-func (e *Engine) CloseRound(ctx context.Context, roomID string) (RoomState, error) {
-	state, err := e.Repo.GetRoomState(ctx, roomID)
-	if err != nil {
-		return RoomState{}, err
-	}
-
-	if state.Phase != RoomPhaseInRound {
-		return RoomState{}, errors.New("no active round to close")
-	}
-
-	state.Phase = RoomPhaseBetweenRounds
-	state.LastActivityMs, _ = e.Repo.NowMs(ctx)
-
-	if err := e.Repo.UpdateRoomState(ctx, state, e.Config.RoomTTLSeconds); err != nil {
-		return RoomState{}, err
-	}
-
-	// Remove the deadline entry now that the round is closed.
-	_ = e.Repo.ClearRoomDeadline(ctx, roomID)
-
-	playerCount, err := e.Repo.PlayerCount(ctx, roomID)
-	if err != nil {
-		return RoomState{}, err
-	}
-
-	finishedCount, err := e.Repo.FinishedCount(ctx, roomID)
-	if err != nil {
-		return RoomState{}, err
-	}
-	if finishedCount >= playerCount && playerCount > 0 {
-		state.Phase = RoomPhaseCompleted
-		state.LastActivityMs, _ = e.Repo.NowMs(ctx)
-
-		if err := e.Repo.UpdateRoomState(ctx, state, e.Config.RoomTTLSeconds); err != nil {
-			return RoomState{}, err
-		}
-
-		// Clean up any room-level deadlines
-		_ = e.Repo.ClearRoomDeadline(ctx, roomID)
-	}
-
-	return state, nil
-}
-
-// NextRound advances to the next round if the game is not finished.
-// LEGACY , NOW per player question advancement
-// func (e *Engine) NextRound(ctx context.Context, roomID string) (RoundRecord, error) {
-// 	state, err := e.Repo.GetRoomState(ctx, roomID)
-// 	if err != nil {
-// 		return RoundRecord{}, err
-// 	}
-
-// 	if state.Phase == RoomPhaseCompleted {
-// 		return RoundRecord{}, errors.New("game already completed")
-// 	}
-
-// 	state.RoundIndex++
-// 	state.Phase = RoomPhaseInRound
-
-// 	if err := e.Repo.UpdateRoomState(ctx, state, e.Config.RoomTTLSeconds); err != nil {
-// 		return RoundRecord{}, err
-// 	}
-
-// 	return e.StartRound(ctx, roomID, state.RoundIndex)
-// }
-
-// // CleanupRoom deletes all Redis keys associated with a room.
-
-func (e *Engine) CleanupRoom(ctx context.Context, roomID string) error {
-	return e.Repo.DeleteRoom(ctx, roomID)
-}
-
-// HandleDueRooms closes rounds whose deadlines have elapsed.
-//
-// This is meant to be called by a background worker that polls Redis.
-func (e *Engine) HandleDueRooms(ctx context.Context, limit int64) ([]string, error) {
-	dueRooms, err := e.Repo.PopDueRooms(ctx, limit)
+// GetClientQuestion retrieves a question by index and strips the answer key.
+func (e *Engine) GetClientQuestion(ctx context.Context, roomID string, index int) (*ClientQuestion, error) {
+	raw, err := e.Repo.GetQuestionAtIndex(ctx, roomID, index)
 	if err != nil {
 		return nil, err
 	}
 
-	closed := make([]string, 0, len(dueRooms))
-	for _, roomID := range dueRooms {
-		if _, err := e.CloseRound(ctx, roomID); err == nil {
-			closed = append(closed, roomID)
-		}
+	var stored StoredQuestion
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		return nil, err
 	}
 
-	return closed, nil
+	return &ClientQuestion{
+		Index:       index,
+		ModeID:      stored.ModeID,
+		Payload:     json.RawMessage(stored.PayloadJSON),
+		TimeLimitMs: stored.TimeLimitMs,
+		Difficulty:  stored.Difficulty,
+	}, nil
 }
 
-// GetRoomScores returns the room score hash as a map of uid -> score.
+// ---------------------------------------------------------------------------
+// Answer submission with anti-cheat
+// ---------------------------------------------------------------------------
+
+// SubmitAnswer validates and scores a player's answer atomically.
+func (e *Engine) SubmitAnswer(ctx context.Context, sub AnswerSubmission) (*AnswerResult, error) {
+	// 1. Rate limit: max 2 answers per second per player
+	allowed, _, err := e.RateLimiter.Allow(ctx, sub.UID, "answer", 2, 1)
+	if err != nil {
+		return nil, err
+	}
+	if !allowed {
+		return nil, errors.New("rate limited: too many answers")
+	}
+
+	// 2. Verify room is in round phase
+	state, err := e.Repo.GetRoomState(ctx, sub.RoomID)
+	if err != nil {
+		return nil, err
+	}
+	if state.Phase != RoomPhaseInRound {
+		return nil, errors.New("room not in round phase")
+	}
+
+	// 3. Verify player's current question index matches
+	playerState, err := e.Repo.GetPlayerState(ctx, sub.RoomID, sub.UID)
+	if err != nil {
+		return nil, errors.New("player not found in room")
+	}
+	if playerState.Finished {
+		return nil, errors.New("player already finished")
+	}
+	if playerState.QuestionIndex != sub.QuestionIndex {
+		return nil, errors.New("question index mismatch: expected " +
+			strconv.Itoa(playerState.QuestionIndex) + " got " + strconv.Itoa(sub.QuestionIndex))
+	}
+
+	// 4. Fetch the stored question (with answer key)
+	raw, err := e.Repo.GetQuestionAtIndex(ctx, sub.RoomID, sub.QuestionIndex)
+	if err != nil {
+		return nil, errors.New("question not found at index " + strconv.Itoa(sub.QuestionIndex))
+	}
+
+	var stored StoredQuestion
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		return nil, err
+	}
+
+	// 5. Server time for scoring
+	nowMs, err := e.Repo.NowMs(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	responseTimeMs := nowMs - stored.CreatedAtMs
+	if responseTimeMs < 0 {
+		responseTimeMs = 0
+	}
+
+	// 6. Anti-cheat: reject impossibly fast answers
+	if responseTimeMs < e.Config.AntiCheatMinResponseMs {
+		log.Printf("[ANTI-CHEAT] uid=%s answered in %dms (min=%dms), flagged",
+			sub.UID, responseTimeMs, e.Config.AntiCheatMinResponseMs)
+		return nil, errors.New("answer submitted too quickly")
+	}
+
+	// 7. Validate answer
+	normalized := strings.ToLower(strings.TrimSpace(sub.Answer))
+	correct := normalized == strings.ToLower(strings.TrimSpace(stored.AnswerKey))
+
+	// 8. Compute score
+	mode, _ := e.Modes.MustGet(stored.ModeID)
+	modeWeight := 1.0
+	if mode != nil {
+		modeWeight = mode.ScoreWeight(stored.Difficulty)
+	}
+
+	streak := playerState.Streak
+	scoreBreakdown := ComputeScore(ScoreInput{
+		Correct:        correct,
+		ResponseTimeMs: responseTimeMs,
+		TimeLimitMs:    stored.TimeLimitMs,
+		Difficulty:     stored.Difficulty,
+		Streak:         streak,
+		ModeWeight:     modeWeight,
+	}, e.ScoreConfig)
+
+	newStreak := 0
+	if correct {
+		newStreak = streak + 1
+	}
+
+	newQuestionIndex := sub.QuestionIndex + 1
+	finished := state.QuestionsPerGame > 0 && newQuestionIndex >= state.QuestionsPerGame
+
+	newScore := playerState.Score + scoreBreakdown.Total
+
+	// 9. Build answer record for Lua script
+	answerJSON, err := json.Marshal(map[string]interface{}{
+		"answer":           normalized,
+		"correct":          correct,
+		"correct_answer":   stored.AnswerKey,
+		"response_time_ms": responseTimeMs,
+		"score_delta":      scoreBreakdown.Total,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	args := SubmitAnswerArgs{
+		RoomID:           sub.RoomID,
+		UID:              sub.UID,
+		QuestionIndex:    sub.QuestionIndex,
+		AnswerJSON:       string(answerJSON),
+		ScoreDelta:       scoreBreakdown.Total,
+		NowMs:            nowMs,
+		NewStreak:        newStreak,
+		NewQuestionIndex: newQuestionIndex,
+		Finished:         finished,
+	}
+
+	result, err := e.Repo.SubmitAnswer(ctx, args)
+	if err != nil {
+		return nil, err
+	}
+	if !result.Accepted {
+		return nil, errors.New("answer rejected: " + result.Reason)
+	}
+
+	return &AnswerResult{
+		UID:            sub.UID,
+		QuestionIndex:  sub.QuestionIndex,
+		Answer:         normalized,
+		CorrectAnswer:  stored.AnswerKey,
+		Correct:        correct,
+		ResponseTimeMs: responseTimeMs,
+		ScoreDelta:     scoreBreakdown.Total,
+		NewScore:       newScore,
+		NewStreak:      newStreak,
+		Finished:       finished,
+	}, nil
+}
+
+// ---------------------------------------------------------------------------
+// Room lifecycle helpers
+// ---------------------------------------------------------------------------
+
+// CheckRoomCompletion checks if all players are finished and transitions the room.
+func (e *Engine) CheckRoomCompletion(ctx context.Context, roomID string) (bool, error) {
+	playerCount, err := e.Repo.PlayerCount(ctx, roomID)
+	if err != nil {
+		return false, err
+	}
+	finishedCount, err := e.Repo.FinishedCount(ctx, roomID)
+	if err != nil {
+		return false, err
+	}
+
+	if finishedCount >= playerCount && playerCount > 0 {
+		state, err := e.Repo.GetRoomState(ctx, roomID)
+		if err != nil {
+			return false, err
+		}
+		state.Phase = RoomPhaseCompleted
+		state.LastActivityMs, _ = e.Repo.NowMs(ctx)
+		if err := e.Repo.UpdateRoomState(ctx, state, e.Config.RoomTTLSeconds); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+// GetRoomScores returns uid -> score for all players in a room.
 func (e *Engine) GetRoomScores(ctx context.Context, roomID string) (map[string]int64, error) {
 	values, err := e.Rdb.HGetAll(ctx, RoomScoresKey(roomID)).Result()
 	if err != nil {
@@ -326,125 +541,36 @@ func (e *Engine) GetRoomScores(ctx context.Context, roomID string) (map[string]i
 
 	scores := make(map[string]int64, len(values))
 	for uid, raw := range values {
-		parsed, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil {
-			continue
-		}
+		parsed, _ := strconv.ParseInt(raw, 10, 64)
 		scores[uid] = parsed
 	}
-
 	return scores, nil
 }
 
-// PublishRoomEvent broadcasts an event through Redis pub/sub.
-func (e *Engine) PublishRoomEvent(ctx context.Context, roomID string, event RoomEvent) error {
-	payload, err := json.Marshal(event)
-	if err != nil {
-		return err
-	}
-
-	return e.Rdb.Publish(ctx, PubSubRoomChannel(roomID), payload).Err()
+// CleanupRoom deletes all Redis keys associated with a room.
+func (e *Engine) CleanupRoom(ctx context.Context, roomID string) error {
+	return e.Repo.DeleteRoom(ctx, roomID)
 }
 
-func (e *Engine) GetRoomQuestionAtIndex(ctx context.Context, roomID string, index int) (string, error) {
-	key := RoomKey(roomID) + ":questions"
-
-	val, err := e.Rdb.LIndex(ctx, key, int64(index)).Result()
+// HandleDueRooms closes rounds whose deadlines have elapsed.
+func (e *Engine) HandleDueRooms(ctx context.Context, limit int64) ([]string, error) {
+	dueRooms, err := e.Repo.PopDueRooms(ctx, limit)
 	if err != nil {
-		return "", errors.New("Question Index out of bounds shayad")
+		return nil, err
 	}
 
-	return val, nil
-
-}
-
-func (e *Engine) SubmitAnswer(ctx context.Context, Submission AnswerSubmission, client *models.Client) (AnswerRecord, error) {
-
-	state, err := e.Repo.GetRoomState(ctx, Submission.RoomID)
-	if err != nil {
-		return AnswerRecord{}, err
+	closed := make([]string, 0, len(dueRooms))
+	for _, roomID := range dueRooms {
+		state, err := e.Repo.GetRoomState(ctx, roomID)
+		if err != nil {
+			continue
+		}
+		state.Phase = RoomPhaseCompleted
+		state.LastActivityMs, _ = e.Repo.NowMs(ctx)
+		_ = e.Repo.UpdateRoomState(ctx, state, e.Config.RoomTTLSeconds)
+		_ = e.Repo.ClearRoomDeadline(ctx, roomID)
+		closed = append(closed, roomID)
 	}
 
-	if state.Phase != RoomPhaseInRound {
-		return AnswerRecord{}, errors.New("Room Not In Round")
-	}
-
-	// room is in round , can try to submit answer
-
-	if client.RoomCode == "" {
-		return AnswerRecord{}, errors.New("Client not in room")
-	}
-
-	playerstatekey := RoomPlayerStateKey(client.RoomCode, client.ID)
-
-	storedIdxStr, err := e.Rdb.HGet(ctx, playerstatekey, "question_index").Result()
-	if err != nil {
-		log.Println("Error getting actual index user is supposed to answer from redis")
-		return AnswerRecord{}, err
-	}
-
-	storedIdx, _ := strconv.Atoi(storedIdxStr)
-
-	if storedIdx != Submission.QuestionIndex {
-		log.Println("Question index mismatch")
-
-		return AnswerRecord{}, errors.New("Question index mismatch")
-	}
-
-	questionJSON, err := e.GetRoomQuestionAtIndex(ctx, client.RoomCode, Submission.QuestionIndex)
-	if err != nil {
-		log.Println("Error getting question JSON from Redis")
-		return AnswerRecord{}, err
-	}
-
-	var round RoundRecord
-
-	if err := json.Unmarshal([]byte(questionJSON), &round); err != nil {
-		return AnswerRecord{}, err
-	}
-	scoreDelta := 0
-	correct := true
-	if Submission.Answer == round.AnswerKey {
-		// Correct answer
-		// noww ?
-
-	} else {
-		correct = false
-	}
-
-	// Answer record json  -> AnswerJSON
-	answerrecord := AnswerRecord{
-		UID:        client.ID,
-		Answer:     Submission.Answer,
-		Correct:    correct,
-		ScoreDelta: int64(scoreDelta),
-	}
-
-	jsondata, err := json.Marshal(answerrecord)
-	if err != nil {
-		log.Println("Error marshalling answer record to JSON")
-		return AnswerRecord{}, err
-	}
-
-	submitanswer := SubmitAnswerArgs{
-		RoomID:        client.RoomCode,
-		UID:           client.ID,
-		QuestionIndex: Submission.QuestionIndex,
-		AnswerJSON:    string(jsondata),
-	}
-
-	submitanswerresult, err := e.Repo.SubmitAnswer(ctx, submitanswer)
-
-	if err != nil {
-		log.Println("Error submitting answer")
-		return AnswerRecord{}, err
-	}
-
-	if submitanswerresult.Accepted {
-		log.Println("Answer submitted successfully for the client", client.ID, "for index", submitanswer.QuestionIndex)
-	} else {
-		log.Println("Answer submission failed for the client", client.ID, "for index", submitanswer.QuestionIndex)
-	}
-
-	return answerrecord, nil
+	return closed, nil
 }

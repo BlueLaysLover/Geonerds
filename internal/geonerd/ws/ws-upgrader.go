@@ -4,13 +4,13 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/sharmaurvik/Flags-Guesser.git/data"
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 )
 
-var upgrader1 = websocket.Upgrader{
+var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
 	CheckOrigin:     func(r *http.Request) bool { return true },
@@ -18,78 +18,68 @@ var upgrader1 = websocket.Upgrader{
 
 var GlobalConnectionHub *ConnectionHub
 
-// This function handles the websocket connection upgrade and checks for token/uid based on the enviroment.
+// HandleWebSocket upgrades HTTP to WebSocket, authenticates, and registers the client.
 func HandleWebSocket(w http.ResponseWriter, r *http.Request) {
-	log.Println("Received WebSocket connection request")
 	var uid string
+
 	if os.Getenv("ENV") == "DEV" {
 		uid = r.URL.Query().Get("uid")
 		if uid == "" {
-			log.Println("Missing uid query parameter in DEV mode")
 			http.Error(w, "missing uid query parameter", http.StatusBadRequest)
 			return
 		}
-
-		// doing this for testing purpose in dev mode , in prod we will get the uid from the token and verify the token as well
-
-		conn, err := upgrader1.Upgrade(w, r, nil)
-		if err != nil {
-			log.Println("WebSocket upgrade error:", err)
-			return
-		}
-
-		client := &models.Client{
-			ID:   uid, // this should be firebase uid eventually
-			Conn: conn,
-			Send: make(chan []byte, 256),
-		}
-		GlobalConnectionHub.Register <- client
-
-		log.Println("client send to the global hub register channel")
-
-		newclient := &WSClient{
-			Client: client,
-		}
-
-		go newclient.WritePump()
-		go newclient.ReadPump()
-
 	} else {
-		// in production , check for token , and get uid from it
+		// Production: verify Firebase token
 		token := r.URL.Query().Get("token")
 		if token == "" {
-			log.Println("Missing token query parameter in PROD mode")
-			http.Error(w, "missing token query parameter", http.StatusBadRequest)
+			http.Error(w, "missing token", http.StatusUnauthorized)
 			return
 		}
 
-		// verify the token and extract uid (this is a placeholder, implement your token verification logic here)
-
-		// extract uid from token here
-
-		conn, err := upgrader1.Upgrade(w, r, nil)
-		if err != nil {
-			log.Println("WebSocket upgrade error:", err)
+		if data.App != nil {
+			authClient, err := data.App.Auth(r.Context())
+			if err != nil {
+				http.Error(w, "auth error", http.StatusInternalServerError)
+				return
+			}
+			decoded, err := authClient.VerifyIDToken(r.Context(), token)
+			if err != nil {
+				http.Error(w, "invalid token", http.StatusUnauthorized)
+				return
+			}
+			uid = decoded.UID
+		} else {
+			http.Error(w, "firebase not initialized", http.StatusInternalServerError)
 			return
 		}
-
-		client := &models.Client{
-			ID:   uid, // this should be firebase uid eventually
-			Conn: conn,
-			Send: make(chan []byte, 256),
-		}
-		GlobalConnectionHub.Register <- client
-
-		log.Println("client send to the global hub register channel")
-
-		newclient := &WSClient{
-			Client: client,
-		}
-
-		go newclient.WritePump()
-		go newclient.ReadPump()
-
-		time.Sleep(time.Second * 1)
-
 	}
+
+	// Ensure user exists in MongoDB
+	user, _ := data.FindOrCreateUser(r.Context(), uid, "", "")
+
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		log.Printf("[WS] Upgrade error: %v", err)
+		return
+	}
+
+	username := "Player"
+	if user != nil && user.Username != "" {
+		username = user.Username
+	}
+
+	client := &models.Client{
+		ID:       uid,
+		Username: username,
+		Conn:     conn,
+		Send:     make(chan []byte, 256),
+	}
+
+	GlobalConnectionHub.Register <- client
+
+	wsClient := &WSClient{Client: client}
+	go wsClient.WritePump()
+	go wsClient.ReadPump()
+
+	log.Printf("[WS] Client connected: %s", uid)
 }

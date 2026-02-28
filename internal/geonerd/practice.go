@@ -39,7 +39,7 @@ func (e *Engine) StartPracticeQuestion(ctx context.Context, uid string, opts Pra
 		question.TimeLimitMs = limit
 	}
 
-	// Load existing practice state to preserve score and streak across questions.
+	// Load existing practice state to preserve score and streak.
 	existingState, _ := e.Rdb.HGetAll(ctx, PracticeStateKey(uid)).Result()
 	score := parseInt64(existingState["score"])
 	streak := parseInt(existingState["streak"])
@@ -50,27 +50,26 @@ func (e *Engine) StartPracticeQuestion(ctx context.Context, uid string, opts Pra
 		lastAnswered = 0
 	}
 
-	// Persist practice state and question payload.
 	questionRecord := map[string]interface{}{
-		"question_id":  question.ID,
-		"mode_id":      question.ModeID,
-		"payload_json": string(question.Payload),
-		"answer_key":   question.AnswerKey,
-		"difficulty":   question.Difficulty,
+		"question_id":   question.ID,
+		"mode_id":       question.ModeID,
+		"payload_json":  string(question.Payload),
+		"answer_key":    question.AnswerKey,
+		"difficulty":    question.Difficulty,
 		"time_limit_ms": question.TimeLimitMs,
 		"created_at_ms": nowMs,
-		"deadline_ms":  deadlineMs,
+		"deadline_ms":   deadlineMs,
 	}
 
 	stateRecord := map[string]interface{}{
-		"uid":                uid,
-		"mode_id":            question.ModeID,
-		"score":              score,
-		"streak":             streak,
-		"last_question_id":   question.ID,
+		"uid":                 uid,
+		"mode_id":             question.ModeID,
+		"score":               score,
+		"streak":              streak,
+		"last_question_id":    question.ID,
 		"last_answered_at_ms": lastAnswered,
-		"timer_enabled":      opts.TimerEnabled,
-		"time_limit_ms":      question.TimeLimitMs,
+		"timer_enabled":       opts.TimerEnabled,
+		"time_limit_ms":       question.TimeLimitMs,
 	}
 
 	pipe := e.Rdb.TxPipeline()
@@ -82,28 +81,27 @@ func (e *Engine) StartPracticeQuestion(ctx context.Context, uid string, opts Pra
 		pipe.Expire(ctx, PracticeStateKey(uid), expiry)
 	}
 	_, err = pipe.Exec(ctx)
-
 	return question, err
 }
 
 // SubmitPracticeAnswer validates and scores a practice answer.
-func (e *Engine) SubmitPracticeAnswer(ctx context.Context, uid, answer string) (AnswerRecord, error) {
+func (e *Engine) SubmitPracticeAnswer(ctx context.Context, uid, answer string) (AnswerResult, error) {
 	if uid == "" {
-		return AnswerRecord{}, errors.New("uid required")
+		return AnswerResult{}, errors.New("uid required")
 	}
 
 	questionData, err := e.Rdb.HGetAll(ctx, PracticeQuestionKey(uid)).Result()
 	if err != nil {
-		return AnswerRecord{}, err
+		return AnswerResult{}, err
 	}
 	if len(questionData) == 0 {
-		return AnswerRecord{}, errors.New("no active practice question")
+		return AnswerResult{}, errors.New("no active practice question")
 	}
 
 	modeID := questionData["mode_id"]
 	mode, err := e.Modes.MustGet(modeID)
 	if err != nil {
-		return AnswerRecord{}, err
+		return AnswerResult{}, err
 	}
 
 	question := Question{
@@ -117,12 +115,11 @@ func (e *Engine) SubmitPracticeAnswer(ctx context.Context, uid, answer string) (
 
 	nowMs, err := e.Repo.NowMs(ctx)
 	if err != nil {
-		return AnswerRecord{}, err
+		return AnswerResult{}, err
 	}
 
 	correct, normalized := mode.Validate(question, answer)
 
-	// Enforce practice timers when a deadline is present.
 	deadlineMs := parseInt64(questionData["deadline_ms"])
 	if deadlineMs > 0 && nowMs > deadlineMs {
 		correct = false
@@ -133,11 +130,7 @@ func (e *Engine) SubmitPracticeAnswer(ctx context.Context, uid, answer string) (
 		responseTime = 0
 	}
 
-	// Load streak and score from practice state.
-	stateData, err := e.Rdb.HGetAll(ctx, PracticeStateKey(uid)).Result()
-	if err != nil {
-		return AnswerRecord{}, err
-	}
+	stateData, _ := e.Rdb.HGetAll(ctx, PracticeStateKey(uid)).Result()
 	streak := parseInt(stateData["streak"])
 	score := parseInt64(stateData["score"])
 
@@ -150,21 +143,11 @@ func (e *Engine) SubmitPracticeAnswer(ctx context.Context, uid, answer string) (
 		ModeWeight:     mode.ScoreWeight(question.Difficulty),
 	}, e.ScoreConfig)
 
-	answerRecord := AnswerRecord{
-		UID:            uid,
-		Answer:         normalized,
-		Correct:        correct,
-		ResponseTimeMs: responseTime,
-		ScoreDelta:     scoreBreakdown.Total,
-		AnsweredAtMs:   nowMs,
-	}
-
-	// Update streak and score.
 	newStreak := 0
 	if correct {
 		newStreak = streak + 1
 	}
-	newScore := score + answerRecord.ScoreDelta
+	newScore := score + scoreBreakdown.Total
 
 	pipe := e.Rdb.TxPipeline()
 	pipe.HSet(ctx, PracticeStateKey(uid), map[string]interface{}{
@@ -173,15 +156,24 @@ func (e *Engine) SubmitPracticeAnswer(ctx context.Context, uid, answer string) (
 		"last_answered_at_ms": nowMs,
 		"last_question_id":    question.ID,
 	})
-
-	// Update practice leaderboard.
-	pipe.ZIncrBy(ctx, LeaderboardPracticeKey(), float64(answerRecord.ScoreDelta), uid)
+	pipe.ZIncrBy(ctx, LeaderboardPracticeKey(), float64(scoreBreakdown.Total), uid)
 	if e.Config.PracticeTTLSeconds > 0 {
 		expiry := time.Duration(e.Config.PracticeTTLSeconds) * time.Second
 		pipe.Expire(ctx, PracticeStateKey(uid), expiry)
 		pipe.Expire(ctx, PracticeQuestionKey(uid), expiry)
 	}
-
 	_, err = pipe.Exec(ctx)
-	return answerRecord, err
+
+	return AnswerResult{
+		UID:            uid,
+		QuestionIndex:  0,
+		Answer:         normalized,
+		CorrectAnswer:  question.AnswerKey,
+		Correct:        correct,
+		ResponseTimeMs: responseTime,
+		ScoreDelta:     scoreBreakdown.Total,
+		NewScore:       newScore,
+		NewStreak:      newStreak,
+		Finished:       false,
+	}, err
 }

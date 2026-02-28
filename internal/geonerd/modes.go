@@ -68,3 +68,27 @@ func (r *ModeRegistry) MustGet(modeID string) (Mode, error) {
 
 	return mode, nil
 }
+
+// AllIDs returns a slice of all registered mode IDs.
+func (r *ModeRegistry) AllIDs() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	ids := make([]string, 0, len(r.modes))
+	for id := range r.modes {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+// All returns all registered modes.
+func (r *ModeRegistry) All() []Mode {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	modes := make([]Mode, 0, len(r.modes))
+	for _, m := range r.modes {
+		modes = append(modes, m)
+	}
+	return modes
+}

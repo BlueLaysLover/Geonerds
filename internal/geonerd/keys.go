@@ -81,6 +81,11 @@ func RoomLeaderboardKey(roomID string) string {
 	return roomPrefix + roomID + ":leaderboard"
 }
 
+// RoomQuestionsKey returns the list key for pre-loaded questions in a room.
+func RoomQuestionsKey(roomID string) string {
+	return roomPrefix + roomID + ":questions"
+}
+
 // RoomUsedQuestionsKey returns a set of question IDs used in a room.
 func RoomUsedQuestionsKey(roomID string) string {
 	return roomPrefix + roomID + ":used_questions"

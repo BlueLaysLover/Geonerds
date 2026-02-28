@@ -1,619 +1,228 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>GeoNerd Competitive UI</title>
-    <link rel="stylesheet" href="styles.css" />
-  </head>
-  <body data-ws="off">
-    <div class="app">
-      <header class="topbar">
-        <div class="brand">
-          <span class="brand-mark">GN</span>
-          <div>
-            <div class="brand-title">GeoNerd</div>
-            <div class="brand-subtitle">Competitive Geography Arena</div>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeoNerd — Geography Quiz Arena</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div id="app">
+    <!-- ===== TOP NAV ===== -->
+    <header class="topbar">
+      <div class="brand" onclick="navigate('home')">
+        <span class="brand-icon">🌍</span>
+        <span class="brand-name">GeoNerd</span>
+      </div>
+      <nav class="nav">
+        <button class="nav-btn active" data-page="home">Home</button>
+        <button class="nav-btn" data-page="leaderboard">Leaderboard</button>
+        <button class="nav-btn" data-page="profile">Profile</button>
+      </nav>
+      <div class="ws-status">
+        <span class="ws-dot" id="wsDot"></span>
+        <span id="wsText">Offline</span>
+      </div>
+    </header>
+
+    <!-- ===== HOME PAGE ===== -->
+    <main id="page-home" class="page active">
+      <section class="hero">
+        <div class="hero-bg">
+          <svg viewBox="0 0 1200 400" class="hero-map" aria-hidden="true">
+            <path d="M80 280 L180 220 L300 240 L320 320 L240 370 L130 360Z" opacity="0.07"/>
+            <path d="M360 200 L500 170 L600 200 L620 260 L500 280 L390 260Z" opacity="0.07"/>
+            <path d="M680 180 L840 150 L1000 190 L1040 280 L900 310 L740 260Z" opacity="0.07"/>
+            <circle cx="950" cy="120" r="30" opacity="0.05"/>
+          </svg>
+        </div>
+        <h1 class="hero-title">Test Your<br/><span class="accent">Geography</span> Knowledge</h1>
+        <p class="hero-sub">Flags, capitals, maps — compete or practice.</p>
+      </section>
+
+      <section class="modes-grid">
+        <h2 class="section-title">Practice Modes</h2>
+        <p class="section-desc">Queue up and play with others. Maintain your streaks!</p>
+        <div class="cards">
+          <div class="card mode-card" onclick="joinQueue('flag')">
+            <div class="card-icon">🏴</div>
+            <h3>Flags</h3>
+            <p>Identify the country from its flag</p>
+            <span class="card-badge">Practice</span>
+          </div>
+          <div class="card mode-card" onclick="joinQueue('capital')">
+            <div class="card-icon">🏛️</div>
+            <h3>Capitals</h3>
+            <p>Name the capital of the country</p>
+            <span class="card-badge">Practice</span>
+          </div>
+          <div class="card mode-card" onclick="joinQueue('map')">
+            <div class="card-icon">🗺️</div>
+            <h3>Map</h3>
+            <p>Identify the country from the map</p>
+            <span class="card-badge">Practice</span>
           </div>
         </div>
-        <nav class="nav">
-          <a href="#dashboard">Home</a>
-          <a href="#practice">Practice</a>
-          <a href="#ranked">Ranked</a>
-          <a href="#leaderboard">Leaderboard</a>
-          <a href="#rooms">Rooms</a>
-          <a href="#ingame">In-Game</a>
-          <a href="#profile">Profile</a>
-        </nav>
-        <div class="status">
-          <span class="status-dot" id="wsDot" aria-hidden="true"></span>
-          <span class="status-text" id="wsStatus">Offline</span>
-          <span class="latency" id="wsLatency">-- ms</span>
+      </section>
+
+      <section class="competitive-section">
+        <h2 class="section-title">Competitive 1v1</h2>
+        <p class="section-desc">Rated match — all modes combined. Affects your ELO rating.</p>
+        <div class="comp-card" onclick="joinQueue('competitive')">
+          <div class="comp-inner">
+            <span class="comp-icon">⚔️</span>
+            <div>
+              <h3>Ranked Match</h3>
+              <p>Mixed questions • ELO rated • 1v1</p>
+            </div>
+          </div>
+          <span class="card-badge ranked">Ranked</span>
         </div>
-      </header>
+      </section>
+    </main>
 
-      <main>
-        <section id="dashboard" class="section hero">
-          <div class="hero-map" aria-hidden="true">
-            <svg viewBox="0 0 1200 600" role="presentation">
-              <path d="M90 330 L200 260 L310 280 L330 360 L250 420 L140 410 Z" />
-              <path d="M380 240 L520 210 L620 240 L640 300 L520 320 L410 300 Z" />
-              <path d="M700 220 L860 190 L1020 230 L1060 320 L920 350 L760 300 Z" />
-              <path d="M760 360 L900 360 L960 420 L900 480 L760 450 Z" />
-              <circle cx="980" cy="140" r="38" />
-              <circle cx="160" cy="220" r="24" />
-            </svg>
-          </div>
-
-          <div class="hero-grid">
-            <div class="card profile">
-              <div class="profile-header">
-                <div class="avatar">AA</div>
-                <div>
-                  <div class="username">AuroraAtlas</div>
-                  <div class="rank-badge rank-diamond">Diamond III</div>
-                </div>
-                <div class="elo-block">
-                  <div class="elo-label">ELO</div>
-                  <div class="elo-value" data-score="1840">1840</div>
-                </div>
-              </div>
-              <div class="stat-row">
-                <div>
-                  <div class="stat-label">Current Streak</div>
-                  <div class="stat-value">9 Wins</div>
-                </div>
-                <div>
-                  <div class="stat-label">Win Rate</div>
-                  <div class="stat-value">64%</div>
-                </div>
-                <div>
-                  <div class="stat-label">Accuracy</div>
-                  <div class="stat-value">87%</div>
-                </div>
-              </div>
-              <div class="progress">
-                <div class="progress-label">
-                  <span>Rank Progress</span>
-                  <span>72%</span>
-                </div>
-                <div class="progress-bar"><span style="width:72%"></span></div>
-              </div>
-            </div>
-
-            <div class="card actions">
-              <h3>Quick Actions</h3>
-              <div class="button-grid">
-                <button class="btn primary">Quick Play</button>
-                <button class="btn ghost">Practice Mode</button>
-                <button class="btn ghost">Ranked Mode</button>
-                <button class="btn outline">Create Room</button>
-                <button class="btn outline">Join Room</button>
-              </div>
-              <div class="hint">Keyboard shortcuts enabled: Q = Quick Play, R = Ranked, P = Practice.</div>
-            </div>
-
-            <div class="card performance">
-              <h3>Recent Performance</h3>
-              <div class="performance-grid">
-                <div>
-                  <div class="stat-label">Avg Response</div>
-                  <div class="stat-value">3.1s</div>
-                </div>
-                <div>
-                  <div class="stat-label">Map Precision</div>
-                  <div class="stat-value">92%</div>
-                </div>
-                <div>
-                  <div class="stat-label">Flag Accuracy</div>
-                  <div class="stat-value">88%</div>
-                </div>
-                <div>
-                  <div class="stat-label">Capitals</div>
-                  <div class="stat-value">81%</div>
-                </div>
-              </div>
-              <div class="mini-chart">
-                <span style="height:40%"></span>
-                <span style="height:65%"></span>
-                <span style="height:55%"></span>
-                <span style="height:78%"></span>
-                <span style="height:62%"></span>
-                <span style="height:88%"></span>
-              </div>
-            </div>
-
-            <div class="card leaderboard-preview">
-              <div class="card-header">
-                <h3>Top 10 Global</h3>
-                <button class="btn ghost small">View All</button>
-              </div>
-              <div class="leaderboard-list">
-                <div class="leader-row">
-                  <span class="rank">1</span>
-                  <span class="player">NovaRidge</span>
-                  <span class="elo">2194</span>
-                  <span class="tier rank-diamond">D</span>
-                </div>
-                <div class="leader-row">
-                  <span class="rank">2</span>
-                  <span class="player">MapShogun</span>
-                  <span class="elo">2142</span>
-                  <span class="tier rank-diamond">D</span>
-                </div>
-                <div class="leader-row">
-                  <span class="rank">3</span>
-                  <span class="player">AtlasCrew</span>
-                  <span class="elo">2088</span>
-                  <span class="tier rank-gold">G</span>
-                </div>
-                <div class="leader-row">
-                  <span class="rank">4</span>
-                  <span class="player">ArcticLine</span>
-                  <span class="elo">2032</span>
-                  <span class="tier rank-gold">G</span>
-                </div>
-                <div class="leader-row">
-                  <span class="rank">5</span>
-                  <span class="player">CivicMaps</span>
-                  <span class="elo">1996</span>
-                  <span class="tier rank-silver">S</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="card news">
-              <h3>News & Updates</h3>
-              <div class="news-item">
-                <div class="news-title">New Ranked Season: "Midnight Meridian"</div>
-                <div class="news-meta">Live now · New tier rewards</div>
-              </div>
-              <div class="news-item">
-                <div class="news-title">Map Precision Mode Beta</div>
-                <div class="news-meta">Practice category added</div>
-              </div>
-              <div class="news-item">
-                <div class="news-title">Weekly Tournament</div>
-                <div class="news-meta">Saturday 18:00 UTC</div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="practice" class="section">
-          <div class="section-header">
-            <h2>Practice Modes</h2>
-            <p>Unlimited play, no ranking impact. Train precision, speed, and recall.</p>
-          </div>
-          <div class="card-grid">
-            <div class="card mode-card">
-              <h4>Guess the Country</h4>
-              <p>Highlighted shape on the world map. Click or type the answer.</p>
-              <button class="btn outline small">Start</button>
-            </div>
-            <div class="card mode-card">
-              <h4>Flag Identification</h4>
-              <p>Identify flags fast with multiple choice or text input.</p>
-              <button class="btn outline small">Start</button>
-            </div>
-            <div class="card mode-card">
-              <h4>Capital City Mode</h4>
-              <p>Match capitals to countries or type the capital.</p>
-              <button class="btn outline small">Start</button>
-            </div>
-            <div class="card mode-card">
-              <h4>Location Pinpoint</h4>
-              <p>Click the exact location. Score based on distance.</p>
-              <button class="btn outline small">Start</button>
-            </div>
-            <div class="card mode-card">
-              <h4>Shape Recognition</h4>
-              <p>Recognize silhouettes with no labels or borders.</p>
-              <button class="btn outline small">Start</button>
-            </div>
-            <div class="card mode-card">
-              <h4>Mixed Practice</h4>
-              <p>Random questions from all categories.</p>
-              <button class="btn outline small">Start</button>
-            </div>
-          </div>
-
-          <div class="card practice-session">
-            <div class="card-header">
-              <h3>Practice Session</h3>
-              <div class="toggle">
-                <span>Timer</span>
-                <button class="toggle-btn" id="timerToggle" aria-pressed="false">Off</button>
-              </div>
-            </div>
-            <div class="practice-body">
-              <div class="practice-question">
-                <div class="question-label">Flag Identification</div>
-                <div class="flag-preview"></div>
-                <div class="choice-grid">
-                  <button class="btn ghost">Norway</button>
-                  <button class="btn ghost">Iceland</button>
-                  <button class="btn ghost">Finland</button>
-                  <button class="btn ghost">Sweden</button>
-                </div>
-                <div class="feedback">Correct Answer: Finland</div>
-              </div>
-              <div class="practice-side">
-                <div class="stat-label">Response Time</div>
-                <div class="stat-value">2.4s</div>
-                <div class="stat-label">Distance Score</div>
-                <div class="stat-value">97%</div>
-                <button class="btn primary">Next Question</button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="ranked" class="section">
-          <div class="section-header">
-            <h2>Ranked Mode</h2>
-            <p>Competitive matchmaking with multi-round gameplay and live scoring.</p>
-          </div>
-          <div class="card-grid">
-            <div class="card">
-              <h3>Match Found</h3>
-              <div class="match-found">
-                <div>
-                  <div class="stat-label">Opponent</div>
-                  <div class="stat-value">PolarSprint</div>
-                </div>
-                <div>
-                  <div class="stat-label">ELO</div>
-                  <div class="stat-value">1822</div>
-                </div>
-                <button class="btn primary">Accept</button>
-              </div>
-            </div>
-            <div class="card">
-              <h3>Countdown</h3>
-              <div class="countdown">00:05</div>
-              <div class="progress-bar"><span style="width:80%"></span></div>
-            </div>
-            <div class="card">
-              <h3>Live Score</h3>
-              <div class="score-compare">
-                <div>
-                  <div class="player">You</div>
-                  <div class="score" data-score="320">320</div>
-                </div>
-                <div>
-                  <div class="player">PolarSprint</div>
-                  <div class="score" data-score="305">305</div>
-                </div>
-              </div>
-              <div class="mini-leader">Round 4 of 12</div>
-            </div>
-            <div class="card">
-              <h3>Final Results</h3>
-              <div class="results">
-                <div class="result-line">Victory +24 ELO</div>
-                <div class="result-line muted">Accuracy 89% · Speed Rank A</div>
-                <div class="progress">
-                  <div class="progress-label">
-                    <span>Rank Progress</span>
-                    <span>84%</span>
-                  </div>
-                  <div class="progress-bar"><span style="width:84%"></span></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="leaderboard" class="section">
-          <div class="section-header">
-            <h2>Leaderboard</h2>
-            <p>Global and regional rankings with detailed player stats.</p>
-          </div>
-          <div class="card">
-            <div class="tabs" data-tabs="leaderboard">
-              <button class="tab active" data-tab="global">Global</button>
-              <button class="tab" data-tab="country">Country</button>
-              <button class="tab" data-tab="friends">Friends</button>
-              <button class="tab" data-tab="weekly">Weekly</button>
-              <button class="tab" data-tab="alltime">All-Time</button>
-            </div>
-            <div class="tab-panels">
-              <div class="tab-panel active" data-panel="global">
-                <div class="leader-table">
-                  <div class="leader-header">
-                    <span>Rank</span>
-                    <span>Player</span>
-                    <span>ELO</span>
-                    <span>Win Rate</span>
-                    <span>Games</span>
-                    <span>Streak</span>
-                    <span>Flag</span>
-                  </div>
-                  <div class="leader-row">
-                    <span>#1</span>
-                    <span>NovaRidge</span>
-                    <span>2194</span>
-                    <span>71%</span>
-                    <span>482</span>
-                    <span>12</span>
-                    <span class="flag">NO</span>
-                  </div>
-                  <div class="leader-row">
-                    <span>#2</span>
-                    <span>MapShogun</span>
-                    <span>2142</span>
-                    <span>69%</span>
-                    <span>440</span>
-                    <span>9</span>
-                    <span class="flag">JP</span>
-                  </div>
-                  <div class="leader-row">
-                    <span>#3</span>
-                    <span>AtlasCrew</span>
-                    <span>2088</span>
-                    <span>66%</span>
-                    <span>390</span>
-                    <span>7</span>
-                    <span class="flag">US</span>
-                  </div>
-                </div>
-              </div>
-              <div class="tab-panel" data-panel="country">
-                <div class="empty-state">Choose a region to view local rankings.</div>
-              </div>
-              <div class="tab-panel" data-panel="friends">
-                <div class="empty-state">Invite friends to build your crew leaderboard.</div>
-              </div>
-              <div class="tab-panel" data-panel="weekly">
-                <div class="empty-state">Weekly ladder resets every Monday.</div>
-              </div>
-              <div class="tab-panel" data-panel="alltime">
-                <div class="empty-state">All-time legends live here.</div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="rooms" class="section">
-          <div class="section-header">
-            <h2>Multiplayer Rooms</h2>
-            <p>Create private or public rooms with configurable modes.</p>
-          </div>
-          <div class="room-grid">
-            <div class="card">
-              <h3>Create Room</h3>
-              <div class="form-grid">
-                <label>Visibility
-                  <select>
-                    <option>Public</option>
-                    <option>Private</option>
-                  </select>
-                </label>
-                <label>Max Players
-                  <select>
-                    <option>4</option>
-                    <option>6</option>
-                    <option>8</option>
-                  </select>
-                </label>
-                <label>Rounds
-                  <select>
-                    <option>10</option>
-                    <option>15</option>
-                    <option>20</option>
-                  </select>
-                </label>
-                <label>Time / Question
-                  <select>
-                    <option>20s</option>
-                    <option>30s</option>
-                    <option>45s</option>
-                  </select>
-                </label>
-              </div>
-              <div class="pill-row">
-                <span class="pill active">Flags</span>
-                <span class="pill">Capitals</span>
-                <span class="pill">Map Guess</span>
-                <span class="pill">Pinpoint</span>
-              </div>
-              <button class="btn primary">Create Room</button>
-            </div>
-
-            <div class="card">
-              <h3>Join Room</h3>
-              <label>Room Code
-                <input type="text" placeholder="Enter code" />
-              </label>
-              <button class="btn outline">Join</button>
-              <div class="public-rooms">
-                <div class="room-row">
-                  <span>Room 4FJ2</span>
-                  <span>Flags + Capitals</span>
-                  <span>3/6</span>
-                  <button class="btn ghost small">Join</button>
-                </div>
-                <div class="room-row">
-                  <span>Room 9KPA</span>
-                  <span>Mixed</span>
-                  <span>5/8</span>
-                  <button class="btn ghost small">Join</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="card lobby">
-              <div class="card-header">
-                <h3>Lobby</h3>
-                <span class="room-code">Code: 4FJ2</span>
-              </div>
-              <div class="lobby-body">
-                <div class="player-list">
-                  <div class="player-row ready">
-                    <span>AuroraAtlas</span>
-                    <span class="status-pill">Ready</span>
-                  </div>
-                  <div class="player-row">
-                    <span>PolarSprint</span>
-                    <span class="status-pill">Not Ready</span>
-                  </div>
-                  <div class="player-row ready">
-                    <span>AtlasCrew</span>
-                    <span class="status-pill">Ready</span>
-                  </div>
-                </div>
-                <div class="chat">
-                  <div class="chat-msg">PolarSprint: glhf</div>
-                  <div class="chat-msg">AuroraAtlas: lets go</div>
-                  <input type="text" placeholder="Type a message" />
-                </div>
-              </div>
-              <button class="btn primary">Start Game</button>
-            </div>
-          </div>
-        </section>
-
-        <section id="ingame" class="section">
-          <div class="section-header">
-            <h2>In-Game UI</h2>
-            <p>Real-time play with map precision and live rankings.</p>
-          </div>
-          <div class="ingame-layout">
-            <div class="map-panel" id="mapBoard">
-              <div class="map-overlay"></div>
-              <div class="map-pin" id="mapPin" aria-hidden="true"></div>
-              <svg viewBox="0 0 1200 600" role="presentation">
-                <path d="M100 340 L220 280 L320 300 L360 380 L260 440 L120 420 Z" />
-                <path d="M380 230 L540 210 L640 250 L660 330 L520 350 L420 320 Z" />
-                <path d="M700 220 L870 190 L1040 240 L1090 320 L940 370 L780 300 Z" />
-                <path d="M760 370 L920 370 L980 430 L920 500 L760 470 Z" />
-              </svg>
-              <div class="map-coords" id="mapCoords">Lat 0.0, Lng 0.0</div>
-            </div>
-
-            <div class="panel-stack">
-              <div class="card question-panel">
-                <div class="question-header">
-                  <span class="badge">Round 6/15</span>
-                  <span class="timer">00:14</span>
-                </div>
-                <h3>Click the location of: Lima, Peru</h3>
-                <div class="input-row">
-                  <input type="text" placeholder="Type answer or click map" />
-                  <button class="btn primary">Submit</button>
-                </div>
-                <div class="choice-grid">
-                  <button class="btn ghost">A. Lima</button>
-                  <button class="btn ghost">B. Quito</button>
-                  <button class="btn ghost">C. La Paz</button>
-                  <button class="btn ghost">D. Bogota</button>
-                </div>
-                <div class="action-row">
-                  <button class="btn outline">Skip</button>
-                  <span class="muted">Streak x3</span>
-                </div>
-              </div>
-
-              <div class="card scoreboard">
-                <div class="card-header">
-                  <h3>Scoreboard</h3>
-                  <span class="muted">Live</span>
-                </div>
-                <div class="score-row">
-                  <span>AuroraAtlas</span>
-                  <span class="score" data-score="560">560</span>
-                </div>
-                <div class="score-row">
-                  <span>PolarSprint</span>
-                  <span class="score" data-score="540">540</span>
-                </div>
-                <div class="score-row">
-                  <span>AtlasCrew</span>
-                  <span class="score" data-score="505">505</span>
-                </div>
-                <div class="mini-leader">Top 3 of 6 players</div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="profile" class="section">
-          <div class="section-header">
-            <h2>Player Profile</h2>
-            <p>Track progress, strengths, and achievements over time.</p>
-          </div>
-          <div class="profile-grid">
-            <div class="card">
-              <div class="profile-header">
-                <div class="avatar">AA</div>
-                <div>
-                  <div class="username">AuroraAtlas</div>
-                  <div class="rank-badge rank-diamond">Diamond III</div>
-                </div>
-              </div>
-              <div class="stat-row">
-                <div>
-                  <div class="stat-label">ELO Rating</div>
-                  <div class="stat-value">1840</div>
-                </div>
-                <div>
-                  <div class="stat-label">Games Played</div>
-                  <div class="stat-value">312</div>
-                </div>
-                <div>
-                  <div class="stat-label">Win Rate</div>
-                  <div class="stat-value">64%</div>
-                </div>
-              </div>
-              <div class="achievement-row">
-                <span class="badge">Marathon Mapper</span>
-                <span class="badge">Flag Legend</span>
-                <span class="badge">Speedster</span>
-              </div>
-            </div>
-            <div class="card">
-              <h3>Category Strengths</h3>
-              <div class="strength-row">
-                <span>Map Identification</span>
-                <div class="progress-bar"><span style="width:82%"></span></div>
-              </div>
-              <div class="strength-row">
-                <span>Capitals</span>
-                <div class="progress-bar"><span style="width:68%"></span></div>
-              </div>
-              <div class="strength-row">
-                <span>Flags</span>
-                <div class="progress-bar"><span style="width:88%"></span></div>
-              </div>
-              <div class="strength-row">
-                <span>Pinpoint</span>
-                <div class="progress-bar"><span style="width:74%"></span></div>
-              </div>
-            </div>
-            <div class="card">
-              <h3>Rating Over Time</h3>
-              <div class="rating-graph">
-                <span style="height:40%"></span>
-                <span style="height:48%"></span>
-                <span style="height:60%"></span>
-                <span style="height:55%"></span>
-                <span style="height:68%"></span>
-                <span style="height:72%"></span>
-                <span style="height:80%"></span>
-              </div>
-              <div class="muted">Peak ELO 1875 · last 30 days</div>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      <footer class="footer">
-        <span>GeoNerd Competitive UI · Designed for fast, high-stakes geography play.</span>
-        <span class="muted">WebSocket ready · Optimized for desktop and tablet</span>
-      </footer>
+    <!-- ===== QUEUE OVERLAY ===== -->
+    <div id="queue-overlay" class="overlay hidden">
+      <div class="overlay-card">
+        <div class="spinner"></div>
+        <h2 id="queue-title">Finding Match…</h2>
+        <p id="queue-desc">Searching for players…</p>
+        <button class="btn btn-danger" onclick="leaveQueue()">Cancel</button>
+      </div>
     </div>
 
-    <script src="app.js"></script>
-  </body>
+    <!-- ===== LOBBY PAGE ===== -->
+    <main id="page-lobby" class="page">
+      <div class="lobby-container">
+        <h2>🏠 Room Lobby</h2>
+        <p class="lobby-room-id">Room: <span id="lobby-room-id">—</span></p>
+        <p class="lobby-mode">Mode: <span id="lobby-mode">—</span></p>
+        <div class="lobby-players" id="lobby-players"></div>
+        <p class="lobby-status" id="lobby-status">Waiting for players…</p>
+      </div>
+    </main>
+
+    <!-- ===== GAME PAGE ===== -->
+    <main id="page-game" class="page">
+      <div class="game-hud">
+        <div class="hud-left">
+          <span class="hud-label">Question</span>
+          <span class="hud-value" id="hud-qindex">0 / 15</span>
+        </div>
+        <div class="hud-center">
+          <span class="hud-label">Time</span>
+          <div class="timer-bar"><div class="timer-fill" id="timer-fill"></div></div>
+        </div>
+        <div class="hud-right">
+          <span class="hud-label">Score</span>
+          <span class="hud-value" id="hud-score">0</span>
+          <span class="hud-streak" id="hud-streak"></span>
+        </div>
+      </div>
+
+      <div class="question-area" id="question-area">
+        <!-- Dynamically populated -->
+      </div>
+
+      <div class="options-grid" id="options-grid">
+        <!-- Dynamically populated -->
+      </div>
+
+      <div class="answer-feedback hidden" id="answer-feedback">
+        <span id="feedback-icon"></span>
+        <span id="feedback-text"></span>
+        <span id="feedback-score"></span>
+      </div>
+    </main>
+
+    <!-- ===== RESULTS PAGE ===== -->
+    <main id="page-results" class="page">
+      <div class="results-container">
+        <h2 id="results-title">🏆 Game Over</h2>
+        <div class="results-scores" id="results-scores"></div>
+        <div class="results-details" id="results-details"></div>
+        <button class="btn btn-primary" onclick="navigate('home')">Back to Home</button>
+      </div>
+    </main>
+
+    <!-- ===== LEADERBOARD PAGE ===== -->
+    <main id="page-leaderboard" class="page">
+      <div class="lb-container">
+        <h2>🏆 Leaderboard</h2>
+        <p class="section-desc">Top players by competitive ELO rating</p>
+        <div class="lb-table-wrap">
+          <table class="lb-table" id="lb-table">
+            <thead>
+              <tr><th>#</th><th>Player</th><th>Rating</th></tr>
+            </thead>
+            <tbody id="lb-body">
+              <tr><td colspan="3" class="lb-empty">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+
+    <!-- ===== PROFILE PAGE ===== -->
+    <main id="page-profile" class="page">
+      <div class="profile-container">
+        <div class="profile-header-card">
+          <div class="profile-avatar" id="profile-avatar">?</div>
+          <div class="profile-info">
+            <h2 id="profile-username">—</h2>
+            <p class="profile-uid" id="profile-uid">—</p>
+          </div>
+        </div>
+
+        <div class="profile-stats">
+          <div class="stat-card">
+            <span class="stat-value" id="stat-rating">1200</span>
+            <span class="stat-label">ELO Rating</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value" id="stat-wins">0</span>
+            <span class="stat-label">Wins</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value" id="stat-losses">0</span>
+            <span class="stat-label">Losses</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value" id="stat-draws">0</span>
+            <span class="stat-label">Draws</span>
+          </div>
+        </div>
+
+        <div class="profile-streaks">
+          <h3>Best Practice Streaks</h3>
+          <div id="profile-streaks-list" class="streaks-list">
+            <p class="empty-text">No streaks yet</p>
+          </div>
+        </div>
+
+        <div class="profile-history">
+          <h3>Recent Matches</h3>
+          <div id="profile-history-list" class="history-list">
+            <p class="empty-text">No matches yet</p>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ===== LOGIN OVERLAY ===== -->
+    <div id="login-overlay" class="overlay">
+      <div class="overlay-card login-card">
+        <span class="brand-icon big">🌍</span>
+        <h2>GeoNerd</h2>
+        <p>Enter your player name to get started</p>
+        <input type="text" id="login-uid" placeholder="Your username" maxlength="20" class="input" />
+        <button class="btn btn-primary" onclick="doLogin()">Play</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
 </html>

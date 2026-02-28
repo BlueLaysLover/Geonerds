@@ -2,6 +2,7 @@ package ws
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"time"
 
@@ -22,39 +23,71 @@ func NewConnectionHub() *ConnectionHub {
 	}
 }
 
+// OnlineUser is the public-facing representation of a connected user.
+type OnlineUser struct {
+	UID      string `json:"uid"`
+	Username string `json:"username"`
+}
+
+// broadcastOnlineUsers sends the current online user list to all connected clients.
+func (h *ConnectionHub) broadcastOnlineUsers() {
+	users := make([]OnlineUser, 0, len(h.Clients))
+	for _, c := range h.Clients {
+		users = append(users, OnlineUser{UID: c.ID, Username: c.Username})
+	}
+
+	resp := models.WSResponse{
+		Type: "ONLINE_USERS",
+		Payload: map[string]interface{}{
+			"users": users,
+			"count": len(users),
+		},
+	}
+	jsonData, err := json.Marshal(resp)
+	if err != nil {
+		return
+	}
+
+	for _, c := range h.Clients {
+		select {
+		case c.Send <- jsonData:
+		default:
+		}
+	}
+}
+
 func (h *ConnectionHub) Run() {
 	for {
 		select {
 		case c := <-h.Register:
 			h.Clients[c.ID] = c
-			log.Println("Client registered with ID: ", c.ID)
+			log.Printf("[Hub] Client registered: %s (%s)", c.ID, c.Username)
+			h.broadcastOnlineUsers()
 
 		case c := <-h.Unregister:
-
-			// if c.InRoom != "" {
-			// the user was in a room before disconnecting
-			// the player can reconnect , removing from the room is not a good decision imo
-			// }
-
-			// what if the user was in queue and then he left ,
-			// remove him from the queue as well ,but which game ??
-
-			// the user was in the queue before disconnecting
-
-			ctx, _ := context.WithTimeout(context.Background(), 5*time.Second)
-			err := GlobalMatchmakerHub.Dequeue(ctx, c.InQueue, c)
-			if err != nil {
-				log.Println("Error dequeuing client:", err)
-
-				// if c.RoomCode != "" {
-				// 	// the user was in a room before disconnecting
-
-				// 	// will add it later , when is h.Unregister is called btw??
-
+			if _, ok := h.Clients[c.ID]; !ok {
+				continue
 			}
+
+			// Remove from matchmaking queue
+			if c.InQueue != "" {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_ = GlobalMatchmakerHub.Dequeue(ctx, c.InQueue, c)
+				cancel()
+			}
+
+			// Remove from room streams (keep Redis state for reconnection)
+			if c.RoomCode != "" && GlobalRoomManager != nil {
+				GlobalRoomManager.RemoveClientFromRoom(c.RoomCode, c.ID)
+				GlobalRoomManager.BroadcastToRoom(c.RoomCode, "PLAYER_DISCONNECTED", map[string]string{
+					"uid": c.ID,
+				})
+			}
+
 			delete(h.Clients, c.ID)
 			close(c.Send)
-			log.Println("Client unregistered plus channel closed ")
+			log.Printf("[Hub] Client unregistered: %s (%s)", c.ID, c.Username)
+			h.broadcastOnlineUsers()
 		}
 	}
 }

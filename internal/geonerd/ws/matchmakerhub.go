@@ -8,19 +8,12 @@ import (
 	"time"
 
 	"github.com/go-redis/redis/v8"
+	"github.com/sharmaurvik/Flags-Guesser.git/data"
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/geonerd"
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 )
 
-type SocketHandler struct {
-	// This struct can be used to handle different types of socket events and messages.
-	// For example, you can add methods to handle game actions, chat messages, etc.
-	GameEngine *geonerd.Engine
-}
-
 type MatchmakerHub struct {
-	// Queues contls ains waiting list of clients for each game type
-	Queues map[string][]*models.Client
 	Engine *geonerd.Engine
 	mu     sync.Mutex
 }
@@ -28,139 +21,179 @@ type MatchmakerHub struct {
 var GlobalMatchmakerHub *MatchmakerHub
 var GlobalRoomManager *geonerd.RoomManager
 
-// Create a new MatchmakerHub instance
-func NewMatchmakerHub(Engine *geonerd.Engine) *MatchmakerHub {
+func NewMatchmakerHub(engine *geonerd.Engine) *MatchmakerHub {
 	return &MatchmakerHub{
-		Queues: make(map[string][]*models.Client),
-		Engine: Engine,
+		Engine: engine,
 	}
 }
 
-// Enqueue adds a client to the waiting queue for a specific game type
+// Enqueue adds a client to the Redis sorted set queue for a game mode.
 func (m *MatchmakerHub) Enqueue(ctx context.Context, game string, c *models.Client) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	c.InQueue = game
-
 	nowMs := float64(time.Now().UnixMilli())
-	key := fmt.Sprintf("queue:%s", game)
+	key := queueKey(game)
 	return m.Engine.Rdb.ZAdd(ctx, key, &redis.Z{
 		Score:  nowMs,
 		Member: c.ID,
 	}).Err()
 }
 
-// TryMatch checks if there are enough players in the queue to start a game , if yes then it pops the players from the queue and creates a room for them and adds them into the room and return the room state else nil
-func (m *MatchmakerHub) TryMatch(ctx context.Context, game string) (*geonerd.RoomState, error) {
-	key := fmt.Sprintf("queue:%s", game)
-
-	count, _ := m.Engine.Rdb.ZCard(ctx, key).Result()
-	if count < int64(m.Engine.Config.MinPlayers) {
-		return nil, nil // Not enough players to start a game
-	}
-
-	log.Println("Players in queue for game ", game, count)
-
-	//getting the ids of the players in the queue
-	players, err := m.Engine.Rdb.ZPopMin(ctx, key, int64(m.Engine.Config.MinPlayers)).Result()
-	if err != nil {
-		return nil, err
-	}
-	log.Println("Players dequeued for game /matchmaking", game, players)
-	if len(players) == 0 {
-		return nil, nil // No players found in the queue
-	}
-
-	hostUID := players[0].Member.(string)
-
-	room, err := m.Engine.CreateRoom(ctx, hostUID, game, m.Engine.Config.MaxPlayers)
-	if err != nil {
-		return nil, err
-	}
-
-	var matchedClients []*models.Client
-
-	for _, player := range players {
-
-		uid := player.Member.(string)
-
-		client, ok := GlobalConnectionHub.Clients[uid]
-		if !ok {
-			// Client not found in the connection hub, skip this player
-			continue
-		}
-
-		if _, err := m.Engine.JoinRoom(ctx, room.RoomID, uid); err != nil {
-			return nil, err
-		}
-		// Client joins the room.
-		client.InRoom = room.RoomID
-		client.InQueue = ""
-		matchedClients = append(matchedClients, client)
-
-		//RoomManager
-
-		GlobalRoomManager.AddClientToRoom(room.RoomID, client)
-
-	}
-
-	// A timer for the room , room can also start if all players are ready.
-	time.AfterFunc(7*time.Second, func() {
-
-		ctx = context.Background()
-		state, err := GlobalRoomManager.GetRoomState(ctx, room.RoomID)
-
-		if err != nil {
-			log.Fatal("Failed to retrieve room state :", err)
-		}
-
-		if state.Phase == geonerd.RoomPhaseLobby {
-			// If the room is still in the lobby phase, we can start the game
-			if err := GlobalRoomManager.StartGame(room.RoomID); err != nil {
-				log.Fatal("Failed to start game:", err)
-			}
-		}
-
-	})
-	// code coming here , means sucessfully create a room and added some players
-	// room in the lobby phase , now we need to send the message to all the clients in the room about the room creation and then they can start the game when they are ready
-	log.Println("matchmaking successful, room created with id:", room.RoomID, game)
-	// for _, client := range matchedClients {
-	// 	//send message regarding the matchmaking
-	// }
-	GlobalRoomManager.BroadcastToRoom(room.RoomID, "room_created", room)
-	return &room, nil
-}
-
+// Dequeue removes a client from the queue.
 func (m *MatchmakerHub) Dequeue(ctx context.Context, game string, c *models.Client) error {
+	if game == "" {
+		return nil
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	key := fmt.Sprintf("queue:%s", game)
+	key := queueKey(game)
+	c.InQueue = ""
 	return m.Engine.Rdb.ZRem(ctx, key, c.ID).Err()
 }
 
-func (m *MatchmakerHub) Run() {
-	log.Println("MatchmakerHub is running...")
-	ticker := time.NewTicker(3 * time.Second)
-	defer ticker.Stop()
+// TryMatchPractice checks the practice queue for a mode and creates a room.
+func (m *MatchmakerHub) TryMatchPractice(ctx context.Context, game string) (*geonerd.RoomState, error) {
+	key := queueKey(game)
 
-	for {
-		select {
-		case <-ticker.C:
-			supportedGames := []string{"flag", "capital"}
-			for _, game := range supportedGames {
+	count, _ := m.Engine.Rdb.ZCard(ctx, key).Result()
+	if count < int64(m.Engine.Config.MinPlayers) {
+		return nil, nil
+	}
 
-				room, err := m.TryMatch(context.Background(), game)
-				if err != nil {
-					log.Println("Error trying to match players for game", game, ":", err)
-					continue
-				}
-				if room != nil {
-					log.Println("Match found for game", game, "Room ID:", room.RoomID)
-				}
+	players, err := m.Engine.Rdb.ZPopMin(ctx, key, int64(m.Engine.Config.MinPlayers)).Result()
+	if err != nil || len(players) == 0 {
+		return nil, err
+	}
+
+	hostUID := players[0].Member.(string)
+	room, err := m.Engine.CreatePracticeRoom(ctx, hostUID, game, m.Engine.Config.MaxPlayers)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, player := range players {
+		uid := player.Member.(string)
+		client, ok := GlobalConnectionHub.Clients[uid]
+		if !ok {
+			continue
+		}
+
+		if uid != hostUID {
+			if _, err := m.Engine.JoinRoom(ctx, room.RoomID, uid); err != nil {
+				continue
 			}
 		}
+
+		// Ensure user exists in MongoDB
+		_, _ = data.FindOrCreateUser(ctx, uid, "", "")
+
+		client.InQueue = ""
+		GlobalRoomManager.AddClientToRoom(room.RoomID, client)
 	}
+
+	GlobalRoomManager.BroadcastToRoom(room.RoomID, "ROOM_CREATED", room)
+
+	// Auto-start after countdown
+	go func() {
+		time.Sleep(time.Duration(m.Engine.Config.CountdownSeconds) * time.Second)
+		ctx := context.Background()
+		state, err := GlobalRoomManager.GetRoomState(ctx, room.RoomID)
+		if err != nil {
+			return
+		}
+		if state.Phase == geonerd.RoomPhaseLobby {
+			if err := GlobalRoomManager.StartGame(room.RoomID); err != nil {
+				log.Printf("[Matchmaker] Failed to start practice game %s: %v", room.RoomID, err)
+			}
+		}
+	}()
+
+	log.Printf("[Matchmaker] Practice match created: room=%s mode=%s players=%d", room.RoomID, game, len(players))
+	return &room, nil
+}
+
+// TryMatchCompetitive checks the competitive queue and creates 1v1 rooms.
+func (m *MatchmakerHub) TryMatchCompetitive(ctx context.Context) (*geonerd.RoomState, error) {
+	key := queueKey("competitive")
+
+	count, _ := m.Engine.Rdb.ZCard(ctx, key).Result()
+	if count < 2 {
+		return nil, nil
+	}
+
+	players, err := m.Engine.Rdb.ZPopMin(ctx, key, 2).Result()
+	if err != nil || len(players) < 2 {
+		return nil, err
+	}
+
+	p1UID := players[0].Member.(string)
+	p2UID := players[1].Member.(string)
+
+	// Ensure both users exist in MongoDB
+	_, _ = data.FindOrCreateUser(ctx, p1UID, "", "")
+	_, _ = data.FindOrCreateUser(ctx, p2UID, "", "")
+
+	room, err := m.Engine.CreateCompetitiveRoom(ctx, p1UID, p2UID)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, uid := range []string{p1UID, p2UID} {
+		client, ok := GlobalConnectionHub.Clients[uid]
+		if !ok {
+			continue
+		}
+		client.InQueue = ""
+		GlobalRoomManager.AddClientToRoom(room.RoomID, client)
+	}
+
+	GlobalRoomManager.BroadcastToRoom(room.RoomID, "ROOM_CREATED", room)
+
+	// Auto-start competitive after shorter countdown
+	go func() {
+		time.Sleep(3 * time.Second)
+		ctx := context.Background()
+		state, err := GlobalRoomManager.GetRoomState(ctx, room.RoomID)
+		if err != nil {
+			return
+		}
+		if state.Phase == geonerd.RoomPhaseLobby {
+			if err := GlobalRoomManager.StartGame(room.RoomID); err != nil {
+				log.Printf("[Matchmaker] Failed to start competitive game %s: %v", room.RoomID, err)
+			}
+		}
+	}()
+
+	log.Printf("[Matchmaker] Competitive match created: room=%s %s vs %s", room.RoomID, p1UID, p2UID)
+	return &room, nil
+}
+
+// Run polls queues periodically for matchmaking.
+func (m *MatchmakerHub) Run() {
+	log.Println("[Matchmaker] Running...")
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		ctx := context.Background()
+
+		// Practice modes
+		for _, modeID := range m.Engine.Modes.AllIDs() {
+			if _, err := m.TryMatchPractice(ctx, modeID); err != nil {
+				log.Printf("[Matchmaker] practice match error for %s: %v", modeID, err)
+			}
+		}
+
+		// Competitive 1v1
+		if _, err := m.TryMatchCompetitive(ctx); err != nil {
+			log.Printf("[Matchmaker] competitive match error: %v", err)
+		}
+	}
+}
+
+func queueKey(game string) string {
+	return fmt.Sprintf("geonerd:queue:%s", game)
 }
