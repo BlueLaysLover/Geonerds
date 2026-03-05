@@ -305,6 +305,13 @@ func (c *WSClient) handleJoinRoomCode(ctx context.Context, msg models.WSMessage)
 		return
 	}
 
+	// Rate limit room code attempts to prevent brute-force (10 per 60s per user)
+	allowed, _, _ := GlobalRoomManager.Engine.RateLimiter.Allow(ctx, c.Client.ID, "join_room_code", 10, 60)
+	if !allowed {
+		c.sendResponse("error", nil, "too many join attempts, please wait")
+		return
+	}
+
 	var payload struct {
 		RoomCode string `json:"room_code"`
 	}

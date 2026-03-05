@@ -1,0 +1,6 @@
+frontend/
+.env
+serviceaccount.json
+.git/
+*.md
+cmd/cmd

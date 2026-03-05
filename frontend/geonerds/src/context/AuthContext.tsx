@@ -11,7 +11,23 @@ import {
 } from "firebase/auth";
 import { auth, googleProvider } from "@/lib/firebase";
 
-const API_BASE = "http://localhost:8080";
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8080";
+
+// ---------------------------------------------------------------------------
+// Helper: build Authorization headers from the current Firebase user's token.
+// In dev mode the backend also accepts ?uid= query params, but sending the
+// Bearer token is the forward-compatible approach for production.
+// ---------------------------------------------------------------------------
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) return {};
+  try {
+    const token = await currentUser.getIdToken();
+    return { Authorization: `Bearer ${token}` };
+  } catch {
+    return {};
+  }
+}
 
 interface UserProfile {
   uid: string;
@@ -70,7 +86,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const params = new URLSearchParams({ uid: id });
       if (email) params.set("email", email);
       if (displayName) params.set("username", displayName);
-      const res = await fetch(`${API_BASE}/api/profile?${params.toString()}`);
+      const headers = await getAuthHeaders();
+      const res = await fetch(`${API_BASE}/api/profile?${params.toString()}`, { headers });
       if (res.ok) {
         const data = await res.json();
         setUser(data);
@@ -161,9 +178,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const setUsernameHandler = useCallback(async (username: string): Promise<boolean> => {
     if (!uid) return false;
     try {
+      const headers = await getAuthHeaders();
       const res = await fetch(`${API_BASE}/api/set-username`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify({ uid, username }),
       });
       if (res.ok) {

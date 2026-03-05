@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useRef, useState, useCallback, useEffect } from "react";
 import { useAuth } from "./AuthContext";
 
-const WS_BASE = "ws://localhost:8080";
+const WS_BASE = process.env.NEXT_PUBLIC_WS_BASE || "ws://localhost:8080";
 
 export interface WSMessage {
   type: string;

@@ -21,12 +21,14 @@ func ConnectDB() *mongo.Client {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	err := godotenv.Load("../.env")
-	if err != nil {
-		log.Fatal("Error loading .env file")
-	}
+	// Load .env file if it exists (local dev); in production env vars are set directly
+	_ = godotenv.Load("../.env")
 
-	clientOptions := options.Client().ApplyURI(os.Getenv("MONGODB_CONNECTION_URL"))
+	mongoURI := os.Getenv("MONGODB_CONNECTION_URL")
+	if mongoURI == "" {
+		log.Fatal("MONGODB_CONNECTION_URL environment variable is required")
+	}
+	clientOptions := options.Client().ApplyURI(mongoURI)
 	client, err := mongo.Connect(ctx, clientOptions)
 
 	if err != nil {
@@ -52,24 +54,42 @@ var Rdb *redis.Client
 
 func InitRedis() {
 
+	redisAddr := os.Getenv("REDIS_ADDR")
+	if redisAddr == "" {
+		redisAddr = "localhost:6379"
+	}
+	redisPassword := os.Getenv("REDIS_PASSWORD")
+
 	Rdb = redis.NewClient(&redis.Options{
-		Addr:     "localhost:6379",
-		Password: "",
+		Addr:     redisAddr,
+		Password: redisPassword,
 		DB:       0,
 	})
 
-	err := Rdb.FlushAll(ctx).Err()
-	if err != nil {
-		log.Fatalf("Could not flush Redis : %v", err)
-
+	// Only flush geonerd-namespaced keys, not the entire Redis instance.
+	// This prevents destroying data from other applications sharing this Redis.
+	var cursor uint64
+	for {
+		var keys []string
+		var err error
+		keys, cursor, err = Rdb.Scan(ctx, cursor, "geonerd:*", 100).Result()
+		if err != nil {
+			log.Printf("Warning: could not scan Redis keys: %v", err)
+			break
+		}
+		if len(keys) > 0 {
+			Rdb.Del(ctx, keys...)
+		}
+		if cursor == 0 {
+			break
+		}
 	}
 
 	pong, err := Rdb.Ping(ctx).Result()
 	if err != nil {
 		log.Fatalf("Could not connect to Redis : %v", err)
-
 	}
 
-	fmt.Println("Connected to redis + Data Flushed : ", pong)
+	fmt.Println("Connected to Redis (geonerd keys cleaned) : ", pong)
 
 }

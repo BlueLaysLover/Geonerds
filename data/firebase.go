@@ -13,14 +13,24 @@ import (
 var App *firebase.App
 
 func InitFirebase() {
-	path := "../serviceaccount.json"
-
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		log.Fatal("serviceAccount.json file not found at path: ", path)
+	// Check for GOOGLE_APPLICATION_CREDENTIALS env var first (production),
+	// then fall back to local file paths (dev).
+	credPath := os.Getenv("GOOGLE_APPLICATION_CREDENTIALS")
+	if credPath == "" {
+		// Try common local paths
+		for _, p := range []string{"serviceaccount.json", "../serviceaccount.json"} {
+			if _, err := os.Stat(p); err == nil {
+				credPath = p
+				break
+			}
+		}
+	}
+	if credPath == "" {
+		log.Println("Firebase: no credentials found, skipping init")
 		return
 	}
-	// will add the service file later
-	opt := option.WithCredentialsFile("../serviceaccount.json")
+
+	opt := option.WithCredentialsFile(credPath)
 
 	var err error
 	App, err = firebase.NewApp(context.Background(), nil, opt)

@@ -3,9 +3,10 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { auth } from "@/lib/firebase";
 import Navbar from "@/components/Navbar";
 
-const API_BASE = "http://localhost:8080";
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:8080";
 
 interface MatchRecord {
   room_id: string;
@@ -40,7 +41,11 @@ export default function ProfilePage() {
 
   async function fetchMatches() {
     try {
-      const res = await fetch(`${API_BASE}/api/history?uid=${uid}`);
+      const headers: Record<string, string> = {};
+      if (auth.currentUser) {
+        try { headers["Authorization"] = `Bearer ${await auth.currentUser.getIdToken()}`; } catch {}
+      }
+      const res = await fetch(`${API_BASE}/api/history?uid=${uid}`, { headers });
       if (res.ok) {
         const data = await res.json();
         setMatches(data.matches || []);

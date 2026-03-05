@@ -4,16 +4,40 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/gorilla/websocket"
 	"github.com/sharmaurvik/Flags-Guesser.git/data"
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 )
 
+func getAllowedOrigins() map[string]bool {
+	origins := map[string]bool{
+		"http://localhost:3000": true,
+		"http://localhost:8080": true,
+	}
+	extra := os.Getenv("ALLOWED_ORIGINS")
+	if extra != "" {
+		for _, o := range strings.Split(extra, ",") {
+			o = strings.TrimSpace(o)
+			if o != "" {
+				origins[o] = true
+			}
+		}
+	}
+	return origins
+}
+
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
-	CheckOrigin:     func(r *http.Request) bool { return true },
+	CheckOrigin: func(r *http.Request) bool {
+		if os.Getenv("ENV") == "DEV" {
+			return true
+		}
+		origin := r.Header.Get("Origin")
+		return getAllowedOrigins()[origin]
+	},
 }
 
 var GlobalConnectionHub *ConnectionHub

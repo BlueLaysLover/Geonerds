@@ -15,8 +15,12 @@ import (
 )
 
 func main() {
-	// Load environment
-	_ = os.Setenv("ENV", "DEV") // default for local dev
+	// Load environment — defaults to DEV only if not already set.
+	// In production, set ENV=PROD before starting the server.
+	if os.Getenv("ENV") == "" {
+		_ = os.Setenv("ENV", "DEV")
+		log.Println("⚠️  ENV not set, defaulting to DEV mode (auth bypassed). Set ENV=PROD for production.")
+	}
 
 	// Initialize databases
 	data.ConnectDB()
@@ -29,12 +33,8 @@ func main() {
 		log.Printf("Warning: MongoDB index creation: %v", err)
 	}
 
-	// Initialize Firebase (optional, skip if service account not found)
-	if _, err := os.Stat("../serviceaccount.json"); err == nil {
-		data.InitFirebase()
-	} else {
-		log.Println("Firebase service account not found, skipping Firebase init")
-	}
+	// Initialize Firebase — always attempt; InitFirebase handles missing creds gracefully
+	data.InitFirebase()
 
 	// Initialize game engine
 	engineConfig := geonerd.DefaultEngineConfig()
@@ -106,13 +106,13 @@ func main() {
 		})
 	}
 
-	port := ":8080"
-	fmt.Printf("🌍 GeoNerd server listening on %s\n", port)
-	fmt.Println("   WebSocket: ws://localhost:8080/ws?uid=<uid>")
-	fmt.Println("   API: http://localhost:8080/api/profile?uid=<uid>")
-	fmt.Println("   API: http://localhost:8080/api/leaderboard")
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	fmt.Printf("🌍 GeoNerd server listening on :%s\n", port)
 
-	if err := http.ListenAndServe(port, mux); err != nil {
+	if err := http.ListenAndServe(":"+port, mux); err != nil {
 		log.Fatal("Server error:", err)
 	}
 }

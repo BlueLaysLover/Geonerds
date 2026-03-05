@@ -1,0 +1,27 @@
+# Environment and secrets
+.env
+.env.*
+serviceaccount.json
+*.pem
+*.key
+
+# Compiled binaries
+cmd/cmd
+*.exe
+*.out
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Go
+vendor/
+
+# Node (frontend has its own .gitignore too)
+node_modules/
