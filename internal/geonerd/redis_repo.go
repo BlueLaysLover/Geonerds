@@ -98,6 +98,16 @@ func (r *RedisRepository) FinishedCount(ctx context.Context, roomID string) (int
 	return r.Rdb.SCard(ctx, RoomFinishedKey(roomID)).Result()
 }
 
+// MarkPlayerFinished adds a player to the finished set (used when a disconnected
+// player forfeits). Also marks their player state hash as finished.
+func (r *RedisRepository) MarkPlayerFinished(ctx context.Context, roomID, uid string) error {
+	pipe := r.Rdb.TxPipeline()
+	pipe.SAdd(ctx, RoomFinishedKey(roomID), uid)
+	pipe.HSet(ctx, RoomPlayerStateKey(roomID, uid), "finished", "true")
+	_, err := pipe.Exec(ctx)
+	return err
+}
+
 // ---------------------------------------------------------------------------
 // Room state
 // ---------------------------------------------------------------------------

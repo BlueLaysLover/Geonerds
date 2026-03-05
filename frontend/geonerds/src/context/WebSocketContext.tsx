@@ -22,6 +22,8 @@ interface WebSocketContextType {
   lastMessage: WSMessage | null;
   subscribe: (type: string, handler: (msg: WSMessage) => void) => () => void;
   onlineUsers: OnlineUser[];
+  /** True when the user is in an active competitive game (lobby/playing). Blocks all navigation. */
+  competitiveLocked: boolean;
 }
 
 const WebSocketContext = createContext<WebSocketContextType>({
@@ -30,6 +32,7 @@ const WebSocketContext = createContext<WebSocketContextType>({
   lastMessage: null,
   subscribe: () => () => {},
   onlineUsers: [],
+  competitiveLocked: false,
 });
 
 export function WebSocketProvider({ children }: { children: React.ReactNode }) {
@@ -38,6 +41,7 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
   const [connected, setConnected] = useState(false);
   const [lastMessage, setLastMessage] = useState<WSMessage | null>(null);
   const [onlineUsers, setOnlineUsers] = useState<OnlineUser[]>([]);
+  const [competitiveLocked, setCompetitiveLocked] = useState(false);
   const listenersRef = useRef<Map<string, Set<(msg: WSMessage) => void>>>(new Map());
   const reconnectTimerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -73,6 +77,23 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
         // Track online users internally
         if (msg.type === "ONLINE_USERS" && msg.payload?.users) {
           setOnlineUsers(msg.payload.users);
+        }
+
+        // Track competitive game lock — lock navigation during queuing, lobby, and playing
+        if (
+          (msg.type === "ROOM_JOINED" || msg.type === "GAME_STARTING") &&
+          msg.payload?.room_type === "competitive"
+        ) {
+          setCompetitiveLocked(true);
+        }
+        if (
+          msg.type === "QUEUE_JOINED" &&
+          msg.payload?.game === "competitive"
+        ) {
+          setCompetitiveLocked(true);
+        }
+        if (msg.type === "GAME_OVER" || msg.type === "ROOM_LEFT" || msg.type === "QUEUE_LEFT") {
+          setCompetitiveLocked(false);
         }
 
         // Dispatch to subscribers
@@ -140,7 +161,7 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <WebSocketContext.Provider value={{ connected, send, lastMessage, subscribe, onlineUsers }}>
+    <WebSocketContext.Provider value={{ connected, send, lastMessage, subscribe, onlineUsers, competitiveLocked }}>
       {children}
     </WebSocketContext.Provider>
   );

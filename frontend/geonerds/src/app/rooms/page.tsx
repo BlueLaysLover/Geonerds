@@ -186,29 +186,144 @@ export default function RoomsPage() {
             <div className="lg:col-span-2">
               {/* Lobby phase */}
               {game.phase === "lobby" && (
-                <div className="text-center py-16 animate-fade-in">
-                  <div className="text-5xl mb-6 animate-pulse-glow inline-block p-6 rounded-full" style={{ backgroundColor: "var(--bg-card)" }}>
-                    🎮
+                <div className="animate-fade-in">
+                  {/* Lobby header */}
+                  <div className="text-center mb-8">
+                    <div className="text-5xl mb-4 inline-block p-5 rounded-full" style={{ backgroundColor: "var(--bg-card)" }}>
+                      🎮
+                    </div>
+                    <h2 className="text-xl font-bold mb-1" style={{ color: "var(--text-primary)" }}>
+                      Waiting in Lobby
+                    </h2>
+                    {game.roomCode && (
+                      <p className="text-sm mb-1" style={{ color: "var(--text-muted)" }}>
+                        Share this code:{" "}
+                        <span className="font-mono font-bold tracking-widest select-all" style={{ color: "var(--accent)" }}>
+                          {game.roomCode}
+                        </span>
+                      </p>
+                    )}
+                    <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                      {game.playerCount < 2
+                        ? `Need at least 2 players to start (${game.playerCount}/2)`
+                        : game.allReady
+                        ? "All players ready!"
+                        : `${game.readyCount}/${game.playerCount} players ready`}
+                    </p>
                   </div>
-                  <h2 className="text-xl font-bold mb-2" style={{ color: "var(--text-primary)" }}>
-                    Waiting in Lobby
-                  </h2>
-                  {game.roomCode && (
-                    <p className="text-sm mb-2" style={{ color: "var(--text-muted)" }}>
-                      Share this code to invite friends:{" "}
-                      <span className="font-mono font-bold tracking-widest select-all" style={{ color: "var(--accent)" }}>
-                        {game.roomCode}
-                      </span>
-                    </p>
-                  )}
+
+                  {/* Countdown display */}
                   {game.lobbyCountdown > 0 && (
-                    <p className="text-lg font-semibold" style={{ color: "var(--accent)" }}>
-                      Starting in {game.lobbyCountdown}s...
+                    <div className="text-center mb-6">
+                      <div
+                        className="inline-flex items-center gap-3 px-6 py-3 rounded-2xl border-2"
+                        style={{ backgroundColor: "var(--accent-muted)", borderColor: "var(--accent)" }}
+                      >
+                        <div className="text-3xl font-bold font-mono" style={{ color: "var(--accent)" }}>
+                          {game.lobbyCountdown}
+                        </div>
+                        <div className="text-left">
+                          <div className="text-sm font-semibold" style={{ color: "var(--accent)" }}>Starting soon</div>
+                          <div className="text-xs" style={{ color: "var(--text-muted)" }}>All players are ready!</div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Ready toggle button */}
+                  <div className="flex justify-center mb-8">
+                    <button
+                      onClick={() => game.toggleReady()}
+                      disabled={game.lobbyCountdown > 0}
+                      className="px-8 py-3 rounded-xl text-sm font-bold cursor-pointer border-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                      style={{
+                        backgroundColor: game.readyPlayers[uid] ? "var(--accent)" : "transparent",
+                        borderColor: game.readyPlayers[uid] ? "var(--accent)" : "var(--border)",
+                        color: game.readyPlayers[uid] ? "var(--bg-primary)" : "var(--text-secondary)",
+                        transform: game.readyPlayers[uid] ? "scale(1.02)" : "scale(1)",
+                      }}
+                    >
+                      {game.readyPlayers[uid] ? "✓ Ready!" : "Click to Ready Up"}
+                    </button>
+                  </div>
+
+                  {/* Players list with ready indicators */}
+                  <div
+                    className="rounded-xl border overflow-hidden"
+                    style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border)" }}
+                  >
+                    <div className="px-4 py-3 border-b flex items-center justify-between" style={{ borderColor: "var(--border)", backgroundColor: "var(--bg-secondary)" }}>
+                      <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+                        Players
+                      </h3>
+                      <span className="text-xs font-medium" style={{ color: "var(--accent)" }}>
+                        {game.readyCount}/{game.playerCount} ready
+                      </span>
+                    </div>
+                    {game.playerCount > 0 ? (
+                      <div>
+                        {/* Use playerNames as source of truth for all players in room */}
+                        {(() => {
+                          const allUids = new Set<string>();
+                          Object.keys(game.playerNames).forEach(u => allUids.add(u));
+                          Object.keys(game.readyPlayers).forEach(u => allUids.add(u));
+                          if (uid) allUids.add(uid);
+
+                          return Array.from(allUids).map((playerUid) => {
+                            const isReady = !!game.readyPlayers[playerUid];
+                            const displayName = playerUid === uid
+                              ? "You"
+                              : game.playerNames[playerUid] || "Player";
+
+                            return (
+                              <div
+                                key={playerUid}
+                                className="flex items-center justify-between px-4 py-3 border-b last:border-b-0"
+                                style={{ borderColor: "var(--border)" }}
+                              >
+                                <div className="flex items-center gap-3">
+                                  <div
+                                    className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold"
+                                    style={{
+                                      backgroundColor: isReady ? "var(--accent)" : "var(--bg-hover)",
+                                      color: isReady ? "var(--bg-primary)" : "var(--text-muted)",
+                                    }}
+                                  >
+                                    {isReady ? "✓" : "?"}
+                                  </div>
+                                  <span className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
+                                    {displayName}
+                                  </span>
+                                </div>
+                                <span
+                                  className="text-xs px-2 py-0.5 rounded-full font-medium"
+                                  style={{
+                                    backgroundColor: isReady
+                                      ? "rgba(74, 222, 128, 0.15)"
+                                      : "rgba(251, 191, 36, 0.15)",
+                                    color: isReady ? "#4ade80" : "#fbbf24",
+                                  }}
+                                >
+                                  {isReady ? "Ready" : "Not Ready"}
+                                </span>
+                              </div>
+                            );
+                          });
+                        })()}
+                      </div>
+                    ) : (
+                      <div className="px-4 py-6 text-center">
+                        <p className="text-sm" style={{ color: "var(--text-muted)" }}>Waiting for players...</p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Min players hint */}
+                  {game.playerCount < 2 && (
+                    <p className="text-center text-xs mt-4" style={{ color: "var(--text-muted)" }}>
+                      ⏳ Waiting for at least 2 players to enable ready-up
                     </p>
                   )}
-                  <p className="text-sm mt-2" style={{ color: "var(--text-muted)" }}>
-                    Game will start when all players are ready
-                  </p>
                 </div>
               )}
 

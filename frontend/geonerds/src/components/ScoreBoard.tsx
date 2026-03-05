@@ -10,11 +10,13 @@ interface ScoreBoardProps {
   names?: Record<string, string>;
   roomType: string;
   currentUid: string;
+  disconnect?: boolean;
+  disconnectedUid?: string;
   onPlayAgain: () => void;
   onGoHome: () => void;
 }
 
-export default function ScoreBoard({ scoreboard, elo, names, roomType, currentUid, onPlayAgain, onGoHome }: ScoreBoardProps) {
+export default function ScoreBoard({ scoreboard, elo, names, roomType, currentUid, disconnect, disconnectedUid, onPlayAgain, onGoHome }: ScoreBoardProps) {
   const sorted = [...scoreboard].sort((a, b) => b.score - a.score);
 
   // Helper to resolve display name: prefer entry.username, then names map, then fallback
@@ -74,6 +76,15 @@ export default function ScoreBoard({ scoreboard, elo, names, roomType, currentUi
           );
         })}
       </div>
+
+      {/* Disconnect notice */}
+      {disconnect && disconnectedUid && (
+        <div className="text-center mb-4 p-3 rounded-xl border" style={{ backgroundColor: "rgba(239, 68, 68, 0.1)", borderColor: "var(--danger)" }}>
+          <span className="text-sm" style={{ color: "var(--danger)" }}>
+            ⚡ {disconnectedUid === currentUid ? "You disconnected" : (names?.[disconnectedUid] || "Opponent") + " disconnected"} — rating penalty applied
+          </span>
+        </div>
+      )}
 
       {/* ELO summary for competitive */}
       {elo && elo.winner && (

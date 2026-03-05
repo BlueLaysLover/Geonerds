@@ -48,13 +48,13 @@ func DefaultEngineConfig() EngineConfig {
 	return EngineConfig{
 		QuestionsPerGame:           15,
 		CompetitiveQuestionsCount:  20,
-		MinPlayers:                 3,
+		MinPlayers:                 2,
 		MaxPlayers:                 8,
 		RoomTTLSeconds:             60 * 60,
 		AnswerTTLSeconds:           60 * 60,
 		PracticeTTLSeconds:         60 * 60 * 24,
 		DailyLeaderboardTTLSeconds: 60 * 60 * 48,
-		CountdownSeconds:           5,
+		CountdownSeconds:           10,
 		AntiCheatMinResponseMs:     300, // < 300ms is suspicious
 	}
 }

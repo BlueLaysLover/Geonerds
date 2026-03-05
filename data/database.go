@@ -64,7 +64,6 @@ func InitRedis() {
 
 	}
 
-	// pinging the redis server to ensure connection
 	pong, err := Rdb.Ping(ctx).Result()
 	if err != nil {
 		log.Fatalf("Could not connect to Redis : %v", err)

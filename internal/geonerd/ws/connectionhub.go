@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/sharmaurvik/Flags-Guesser.git/internal/geonerd"
 	"github.com/sharmaurvik/Flags-Guesser.git/internal/models"
 )
 
@@ -60,12 +61,30 @@ func (h *ConnectionHub) Run() {
 	for {
 		select {
 		case c := <-h.Register:
+			// If an old connection for this UID is still in the map, evict it first.
+			if old, exists := h.Clients[c.ID]; exists && old != c {
+				delete(h.Clients, old.ID)
+				func() {
+					defer func() { recover() }()
+					close(old.Send)
+				}()
+				log.Printf("[Hub] Evicted stale connection for %s", c.ID)
+			}
+
 			h.Clients[c.ID] = c
 			log.Printf("[Hub] Client registered: %s (%s)", c.ID, c.Username)
 			h.broadcastOnlineUsers()
 
 		case c := <-h.Unregister:
-			if _, ok := h.Clients[c.ID]; !ok {
+			// Only process if this exact client pointer is still the current one.
+			// A newer connection for the same UID may have already replaced it.
+			current, ok := h.Clients[c.ID]
+			if !ok || current != c {
+				// Already evicted or replaced — safely close old Send channel
+				func() {
+					defer func() { recover() }()
+					close(c.Send)
+				}()
 				continue
 			}
 
@@ -76,12 +95,32 @@ func (h *ConnectionHub) Run() {
 				cancel()
 			}
 
-			// Remove from room streams (keep Redis state for reconnection)
+			// Handle room cleanup on disconnect
 			if c.RoomCode != "" && GlobalRoomManager != nil {
-				GlobalRoomManager.RemoveClientFromRoom(c.RoomCode, c.ID)
-				GlobalRoomManager.BroadcastToRoom(c.RoomCode, "PLAYER_DISCONNECTED", map[string]string{
-					"uid": c.ID,
-				})
+				roomID := c.RoomCode
+
+				// Check if this is a competitive in-progress game
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				state, err := GlobalRoomManager.GetRoomState(ctx, roomID)
+				cancel()
+
+				if err == nil && state.RoomType == geonerd.RoomTypeCompetitive && state.Phase == geonerd.RoomPhaseInRound {
+					// Competitive in-progress: instant disconnect penalty.
+					// -10 rating for disconnected player, +5 for opponent, game ends immediately.
+					GlobalRoomManager.RemoveClientFromRoom(roomID, c.ID)
+					disconnectCtx, disconnectCancel := context.WithTimeout(context.Background(), 10*time.Second)
+					GlobalRoomManager.HandleCompetitiveDisconnect(disconnectCtx, roomID, c.ID)
+					disconnectCancel()
+					log.Printf("[Hub] Competitive player %s disconnected from room %s (instant penalty)", c.ID, roomID)
+				} else {
+					// Non-competitive or lobby: full removal
+					GlobalRoomManager.HandlePlayerDisconnect(roomID, c.ID)
+					GlobalRoomManager.RemoveClientFromRoom(roomID, c.ID)
+					GlobalRoomManager.BroadcastToRoom(roomID, "PLAYER_DISCONNECTED", map[string]interface{}{
+						"uid":           c.ID,
+						"reconnectable": false,
+					})
+				}
 			}
 
 			delete(h.Clients, c.ID)

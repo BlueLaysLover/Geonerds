@@ -42,6 +42,63 @@ func NewCountryCatalogFromData() *CountryCatalog {
 	return catalog
 }
 
+// MappableCountryCodes is the curated set of ~100 countries that render
+// clearly and recognizably on the Natural Earth 110m world atlas TopoJSON.
+// Tiny island nations, microstates, and countries that don't appear at 110m
+// resolution are excluded.
+var MappableCountryCodes = map[string]bool{
+	// Europe
+	"FR": true, "DE": true, "GB": true, "IT": true, "ES": true, "PL": true,
+	"SE": true, "NO": true, "FI": true, "UA": true, "RO": true, "GR": true,
+	"PT": true, "NL": true, "BE": true, "CH": true, "AT": true, "CZ": true,
+	"HU": true, "RS": true, "BG": true, "SK": true, "HR": true, "BA": true,
+	"AL": true, "IE": true, "DK": true, "LT": true, "LV": true, "EE": true,
+	"SI": true, "MK": true, "ME": true, "BY": true, "MD": true, "IS": true,
+	"XK": true,
+	// Asia
+	"RU": true, "CN": true, "IN": true, "JP": true, "KR": true, "KP": true,
+	"ID": true, "TH": true, "VN": true, "MY": true, "PH": true, "MM": true,
+	"KH": true, "LA": true, "BD": true, "NP": true, "LK": true, "PK": true,
+	"AF": true, "IR": true, "IQ": true, "SA": true, "TR": true, "SY": true,
+	"JO": true, "IL": true, "AE": true, "OM": true, "YE": true, "KZ": true,
+	"UZ": true, "TM": true, "KG": true, "TJ": true, "MN": true, "AZ": true,
+	"GE": true, "AM": true, "KW": true, "QA": true, "TW": true,
+	// Africa
+	"EG": true, "NG": true, "ZA": true, "KE": true, "ET": true, "DZ": true,
+	"MA": true, "GH": true, "TZ": true, "SD": true, "SS": true, "LY": true,
+	"TN": true, "CM": true, "CI": true, "SN": true, "ML": true, "NE": true,
+	"TD": true, "AO": true, "MZ": true, "MG": true, "ZM": true, "ZW": true,
+	"BW": true, "NA": true, "CG": true, "CD": true, "UG": true, "RW": true,
+	"SO": true, "ER": true, "CF": true, "GA": true, "GN": true, "SL": true,
+	"LR": true, "BF": true, "BJ": true, "TG": true, "MW": true, "BI": true,
+	"LS": true, "SZ": true, "MR": true, "GW": true, "DJ": true, "GQ": true,
+	// Americas
+	"US": true, "CA": true, "MX": true, "BR": true, "AR": true, "CO": true,
+	"PE": true, "CL": true, "VE": true, "EC": true, "BO": true, "PY": true,
+	"UY": true, "GY": true, "SR": true, "CU": true, "HT": true, "DO": true,
+	"GT": true, "HN": true, "NI": true, "CR": true, "PA": true, "SV": true,
+	"BZ": true, "JM": true,
+	// Oceania
+	"AU": true, "NZ": true, "PG": true,
+}
+
+// NewMapCatalog returns a CountryCatalog containing only countries that
+// render well on the 110m world map — suitable for the map highlight mode.
+func NewMapCatalog() *CountryCatalog {
+	catalog := &CountryCatalog{
+		Countries: make([]Country, 0, len(MappableCountryCodes)),
+		byCode:    make(map[string]Country, len(MappableCountryCodes)),
+	}
+	for _, c := range data.Countries {
+		if MappableCountryCodes[strings.ToUpper(c.Code)] {
+			country := Country{Code: c.Code, Name: c.Name}
+			catalog.Countries = append(catalog.Countries, country)
+			catalog.byCode[strings.ToUpper(c.Code)] = country
+		}
+	}
+	return catalog
+}
+
 // RandomCountry returns a random country using the provided RNG.
 func (c *CountryCatalog) RandomCountry(rng *rand.Rand) (Country, error) {
 	if len(c.Countries) == 0 {

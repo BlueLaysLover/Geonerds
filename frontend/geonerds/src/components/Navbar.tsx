@@ -9,7 +9,7 @@ import OnlineUsersBar from "./OnlineUsersBar";
 export default function Navbar() {
   const pathname = usePathname();
   const { user, isLoggedIn, logout } = useAuth();
-  const { connected } = useWebSocket();
+  const { connected, competitiveLocked } = useWebSocket();
 
   const navItems = [
     { href: "/dashboard", label: "Home", icon: "🌍" },
@@ -23,23 +23,35 @@ export default function Navbar() {
       <nav className="sticky top-0 z-50 border-b" style={{ backgroundColor: "var(--bg-secondary)", borderColor: "var(--border)" }}>
         <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
           {/* Logo */}
-          <Link href="/dashboard" className="flex items-center gap-2 no-underline">
+          <Link
+            href={competitiveLocked ? "#" : "/dashboard"}
+            className="flex items-center gap-2 no-underline"
+            onClick={competitiveLocked ? (e) => e.preventDefault() : undefined}
+            style={competitiveLocked ? { opacity: 0.4, cursor: "not-allowed" } : undefined}
+          >
             <span className="text-xl font-bold" style={{ color: "var(--accent)" }}>Geo</span>
             <span className="text-xl font-bold" style={{ color: "var(--text-secondary)" }}>Nerds</span>
           </Link>
 
           {/* Nav links */}
           <div className="flex items-center gap-1">
+            {competitiveLocked && (
+              <span className="text-xs px-2 py-1 rounded mr-2" style={{ backgroundColor: "rgba(239, 68, 68, 0.15)", color: "var(--danger)" }}>
+                🔒 Competitive active
+              </span>
+            )}
             {navItems.map((item) => {
               const isActive = pathname === item.href;
               return (
                 <Link
                   key={item.href}
-                  href={item.href}
+                  href={competitiveLocked ? "#" : item.href}
+                  onClick={competitiveLocked ? (e) => e.preventDefault() : undefined}
                   className="px-3 py-2 rounded-lg text-sm no-underline transition-colors"
                   style={{
                     backgroundColor: isActive ? "var(--accent-muted)" : "transparent",
                     color: isActive ? "var(--accent)" : "var(--text-secondary)",
+                    ...(competitiveLocked ? { opacity: 0.3, cursor: "not-allowed", pointerEvents: "auto" as const } : {}),
                   }}
                 >
                   <span className="mr-1">{item.icon}</span>
@@ -71,9 +83,15 @@ export default function Navbar() {
                   {user.username}
                 </span>
                 <button
-                  onClick={logout}
+                  onClick={competitiveLocked ? undefined : logout}
+                  disabled={competitiveLocked}
                   className="text-xs px-2 py-1 rounded border cursor-pointer"
-                  style={{ borderColor: "var(--border)", color: "var(--text-muted)", backgroundColor: "transparent" }}
+                  style={{
+                    borderColor: "var(--border)",
+                    color: "var(--text-muted)",
+                    backgroundColor: "transparent",
+                    ...(competitiveLocked ? { opacity: 0.3, cursor: "not-allowed" } : {}),
+                  }}
                 >
                   Logout
                 </button>

@@ -49,13 +49,13 @@ func main() {
 	ws.GlobalMatchmakerHub = ws.NewMatchmakerHub(gameEngine)
 	go ws.GlobalMatchmakerHub.Run()
 
-	// Background worker: clean up expired rooms
+	// Background worker: clean up expired rooms and finalize competitive games
 	go func() {
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
 			bgCtx := context.Background()
-			closed, _ := gameEngine.HandleDueRooms(bgCtx, 50)
+			closed, _ := ws.GlobalRoomManager.HandleDueRoomsWithGameOver(bgCtx, 50)
 			if len(closed) > 0 {
 				log.Printf("[Worker] Closed %d expired rooms", len(closed))
 			}

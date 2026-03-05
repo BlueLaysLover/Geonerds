@@ -92,7 +92,7 @@ func (m *FlagMode) Validate(question Question, answer string) (bool, string) {
 
 // TimeLimitMs returns a time limit that scales slightly with difficulty.
 func (m *FlagMode) TimeLimitMs(difficulty float64) int64 {
-	return int64(8000 + (difficulty-1.0)*1000)
+	return int64(11000 + (difficulty-1.0)*1000)
 }
 
 // ScoreWeight returns the scoring multiplier for this mode.

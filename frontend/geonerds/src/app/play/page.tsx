@@ -1,33 +1,51 @@
 "use client";
 
 import { useSearchParams, useRouter } from "next/navigation";
-import { useEffect, Suspense } from "react";
+import { useEffect, useRef, Suspense } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useGame } from "@/hooks/useGame";
 import Navbar from "@/components/Navbar";
 import QuestionDisplay from "@/components/QuestionDisplay";
-import ScoreBoard from "@/components/ScoreBoard";
-import ChatPanel from "@/components/ChatPanel";
 
 function PlayContent() {
   const searchParams = useSearchParams();
   const mode = searchParams.get("mode") || "flag";
   const router = useRouter();
-  const { uid, isLoggedIn } = useAuth();
+  const { isLoggedIn } = useAuth();
 
   const game = useGame();
+  const quittingRef = useRef(false);
 
   useEffect(() => {
     if (!isLoggedIn) router.push("/");
   }, [isLoggedIn, router]);
 
-  // Auto-join queue when page loads
+  // Auto-start solo practice when page loads
   useEffect(() => {
-    if (isLoggedIn && game.phase === "idle" && game.connected) {
-      game.joinPracticeQueue(mode);
+    if (isLoggedIn && game.phase === "idle" && game.connected && !quittingRef.current) {
+      game.startPractice(mode);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoggedIn, game.phase, game.connected, mode]);
+
+  // Handle browser back button during practice — treat as "Quit Practice"
+  useEffect(() => {
+    if (game.phase !== "playing" && game.phase !== "queuing" && game.phase !== "lobby") return;
+
+    window.history.pushState(null, "", window.location.href);
+
+    const handlePopState = () => {
+      quittingRef.current = true;
+      game.leaveRoom();
+      router.push("/dashboard");
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game.phase]);
 
   const modeLabels: Record<string, string> = {
     flag: "🏳️ Flag Mode",
@@ -35,16 +53,20 @@ function PlayContent() {
     map: "🗺️ Map Mode",
   };
 
-  const isInfinite = game.questionsPerGame === 0;
+  const handleQuit = () => {
+    quittingRef.current = true;
+    game.leaveRoom();
+    router.push("/dashboard");
+  };
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: "var(--bg-primary)" }}>
       <Navbar />
-      <div className="max-w-4xl mx-auto px-4 py-8">
+      <div className="max-w-2xl mx-auto px-4 py-8">
 
-        {/* Queuing */}
-        {(game.phase === "idle" || game.phase === "queuing") && (
-          <div className="text-center py-20 animate-fade-in max-w-2xl mx-auto">
+        {/* Loading / starting */}
+        {(game.phase === "idle" || game.phase === "queuing" || game.phase === "lobby") && (
+          <div className="text-center py-20 animate-fade-in">
             <div className="text-5xl mb-6 animate-pulse-glow inline-block p-6 rounded-full" style={{ backgroundColor: "var(--bg-card)" }}>
               {mode === "flag" ? "🏳️" : mode === "capital" ? "🏛️" : "🗺️"}
             </div>
@@ -52,7 +74,7 @@ function PlayContent() {
               {modeLabels[mode] || mode}
             </h2>
             <p className="text-sm mb-6" style={{ color: "var(--text-muted)" }}>
-              {game.phase === "queuing" ? "Searching for players..." : "Connecting..."}
+              Starting practice...
             </p>
             <div className="flex items-center justify-center gap-2 mb-8">
               <div className="w-2 h-2 rounded-full animate-bounce" style={{ backgroundColor: "var(--accent)", animationDelay: "0ms" }} />
@@ -60,7 +82,7 @@ function PlayContent() {
               <div className="w-2 h-2 rounded-full animate-bounce" style={{ backgroundColor: "var(--accent)", animationDelay: "300ms" }} />
             </div>
             <button
-              onClick={() => { game.leaveQueue(); router.push("/dashboard"); }}
+              onClick={handleQuit}
               className="px-6 py-2 rounded-lg text-sm cursor-pointer border"
               style={{ backgroundColor: "transparent", borderColor: "var(--border)", color: "var(--text-secondary)" }}
             >
@@ -69,98 +91,67 @@ function PlayContent() {
           </div>
         )}
 
-        {/* Lobby */}
-        {game.phase === "lobby" && (
-          <div className="text-center py-20 animate-fade-in max-w-2xl mx-auto">
-            <div className="text-4xl mb-4">🎮</div>
-            <h2 className="text-xl font-bold mb-2" style={{ color: "var(--text-primary)" }}>Match Found!</h2>
-            <p className="text-sm mb-2" style={{ color: "var(--text-muted)" }}>
-              Room: {game.roomId.slice(0, 8)}...
-            </p>
-            <p className="text-sm" style={{ color: "var(--accent)" }}>
-              Game starting soon...
-            </p>
-          </div>
-        )}
-
-        {/* Playing */}
+        {/* Playing — solo practice, no chat sidebar */}
         {game.phase === "playing" && game.currentQuestion && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2">
-              {/* Quit button for infinite practice */}
-              {isInfinite && (
-                <div className="flex justify-end mb-4">
-                  <button
-                    onClick={() => { game.leaveRoom(); router.push("/dashboard"); }}
-                    className="px-4 py-1.5 rounded-lg text-xs cursor-pointer border"
-                    style={{ backgroundColor: "transparent", borderColor: "var(--border)", color: "var(--text-muted)" }}
-                  >
-                    ✕ Quit Practice
-                  </button>
-                </div>
-              )}
-
-              <QuestionDisplay
-                question={game.currentQuestion}
-                questionStartTime={game.questionStartTime}
-                questionsPerGame={game.questionsPerGame}
-                onAnswer={game.submitAnswer}
-                lastResult={game.lastResult}
-                score={game.score}
-                streak={game.streak}
-              />
-
-              {/* Player progress */}
-              {game.playerProgress.size > 0 && (
-                <div className="mt-6 p-4 rounded-xl border" style={{ backgroundColor: "var(--bg-card)", borderColor: "var(--border)" }}>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider mb-3" style={{ color: "var(--text-muted)" }}>
-                    Players
-                  </h3>
-                  <div className="space-y-2">
-                    {Array.from(game.playerProgress.values()).map((p) => (
-                      <div key={p.uid} className="flex items-center justify-between text-sm">
-                        <span style={{ color: p.uid === uid ? "var(--accent)" : "var(--text-secondary)" }}>
-                          {p.uid === uid ? "You" : (p.username || "Player")}
-                          {p.finished && " ✓"}
-                        </span>
-                        <div className="flex items-center gap-3">
-                          <span style={{ color: "var(--text-muted)" }}>
-                            Q{p.question_index}{isInfinite ? "" : `/${game.questionsPerGame}`}
-                          </span>
-                          <span className="font-medium" style={{ color: "var(--accent)" }}>{p.score}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+          <div>
+            {/* Quit button */}
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="text-sm font-semibold" style={{ color: "var(--text-muted)" }}>
+                {modeLabels[mode] || mode} — Solo Practice
+              </h2>
+              <button
+                onClick={handleQuit}
+                className="px-4 py-1.5 rounded-lg text-xs cursor-pointer border transition-all hover:opacity-80"
+                style={{ backgroundColor: "rgba(239, 68, 68, 0.1)", borderColor: "var(--danger)", color: "var(--danger)" }}
+              >
+                ✕ Quit Practice
+              </button>
             </div>
 
-            {/* Chat sidebar */}
-            <div className="lg:col-span-1">
-              <ChatPanel
-                messages={game.chatMessages}
-                onSend={game.sendChat}
-                currentUid={uid}
-              />
-            </div>
+            <QuestionDisplay
+              question={game.currentQuestion}
+              questionStartTime={game.questionStartTime}
+              questionsPerGame={game.questionsPerGame}
+              onAnswer={game.submitAnswer}
+              lastResult={game.lastResult}
+              score={game.score}
+              streak={game.streak}
+            />
           </div>
         )}
 
-        {/* Finished — only for non-infinite mode */}
-        {game.phase === "finished" && game.gameOverData && (
-          <div className="max-w-2xl mx-auto">
-            <ScoreBoard
-              scoreboard={game.gameOverData.scoreboard}
-              names={game.gameOverData.names}
-              roomType={game.gameOverData.room_type}
-              currentUid={uid}
-              onPlayAgain={() => {
-                game.reset();
-                game.joinPracticeQueue(mode);
-              }}
-              onGoHome={() => { game.reset(); router.push("/dashboard"); }}
-            />
+        {/* Finished — safety net: if GAME_OVER fires in practice, show summary */}
+        {game.phase === "finished" && (
+          <div className="text-center py-16 animate-fade-in">
+            <div className="text-5xl mb-4">🎯</div>
+            <h2 className="text-2xl font-bold mb-2" style={{ color: "var(--text-primary)" }}>
+              Practice Complete
+            </h2>
+            <p className="text-sm mb-6" style={{ color: "var(--text-muted)" }}>
+              Great session! You scored <span className="font-bold" style={{ color: "var(--accent)" }}>{game.gameOverData?.scoreboard?.[0]?.score ?? game.score}</span> points.
+            </p>
+            <div className="flex gap-3 justify-center">
+              <button
+                onClick={() => {
+                  quittingRef.current = false;
+                  game.reset();
+                }}
+                className="px-6 py-3 rounded-xl font-medium text-sm cursor-pointer border-0"
+                style={{ backgroundColor: "var(--accent)", color: "var(--bg-primary)" }}
+              >
+                Play Again
+              </button>
+              <button
+                onClick={() => {
+                  quittingRef.current = true;
+                  router.push("/dashboard");
+                }}
+                className="px-6 py-3 rounded-xl font-medium text-sm cursor-pointer border"
+                style={{ backgroundColor: "transparent", borderColor: "var(--border)", color: "var(--text-secondary)" }}
+              >
+                Back to Home
+              </button>
+            </div>
           </div>
         )}
 

@@ -145,8 +145,8 @@ export default function QuestionDisplay({
             <p className="text-lg mb-4" style={{ color: "var(--text-secondary)" }}>
               Identify the highlighted country
             </p>
-            {payload.region_geojson ? (
-              <MapRenderer geojson={typeof payload.region_geojson === "string" ? payload.region_geojson : JSON.stringify(payload.region_geojson)} />
+            {payload.highlight_code ? (
+              <MapRenderer highlightCode={payload.highlight_code} />
             ) : (
               <div
                 className="mx-auto rounded-lg border p-4 text-sm"
@@ -159,8 +159,8 @@ export default function QuestionDisplay({
         )}
       </div>
 
-      {/* Options */}
-      <div className="grid grid-cols-2 gap-3 max-w-lg mx-auto">
+      {/* Options — wider for map mode so they sit nicely under the full-width map */}
+      <div className={`grid grid-cols-2 gap-3 mx-auto ${question.mode_id === "map" ? "max-w-2xl" : "max-w-lg"}`}>
         {(payload.options || []).map((option: any, idx: number) => {
           const value = typeof option === "string" ? option : option.code?.toLowerCase();
           const label = typeof option === "string" ? option : option.name;

@@ -4,6 +4,8 @@ import "./globals.css";
 import { AuthProvider } from "../context/AuthContext";
 import { WebSocketProvider } from "../context/WebSocketContext";
 import UsernamePrompt from "../components/UsernamePrompt";
+import CompetitiveGuard from "../components/CompetitiveGuard";
+import Footer from "../components/Footer";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -15,11 +17,15 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body className={`${inter.className} antialiased min-h-screen`} style={{ backgroundColor: "var(--bg-primary)", color: "var(--text-primary)" }}>
+      <body className={`${inter.className} antialiased min-h-screen flex flex-col`} style={{ backgroundColor: "var(--bg-primary)", color: "var(--text-primary)" }}>
         <AuthProvider>
           <WebSocketProvider>
             <UsernamePrompt />
-            {children}
+            <CompetitiveGuard />
+            <div className="flex-1">
+              {children}
+            </div>
+            <Footer />
           </WebSocketProvider>
         </AuthProvider>
       </body>

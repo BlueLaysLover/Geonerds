@@ -76,6 +76,9 @@ func (c *WSClient) ReadPump() {
 		case "leave_room":
 			c.handleLeaveRoom(ctx)
 
+		case "toggle_ready":
+			c.handleToggleReady(ctx)
+
 		default:
 			log.Printf("[WS] Unknown message type from %s: %s", c.Client.ID, msg.Type)
 		}
@@ -419,12 +422,29 @@ func (c *WSClient) handleJoinRoom(ctx context.Context, msg models.WSMessage) {
 	}
 }
 
-func (c *WSClient) handleLeaveRoom(ctx context.Context) {
+func (c *WSClient) handleToggleReady(ctx context.Context) {
 	_ = ctx
+	if c.Client.RoomCode == "" {
+		c.sendResponse("error", nil, "not in a room")
+		return
+	}
+	isReady := GlobalRoomManager.ToggleReady(c.Client.RoomCode, c.Client.ID)
+	log.Printf("[WS] Player %s toggled ready=%v in room %s", c.Client.ID, isReady, c.Client.RoomCode)
+}
+
+func (c *WSClient) handleLeaveRoom(ctx context.Context) {
 	if c.Client.RoomCode == "" {
 		return
 	}
 	roomID := c.Client.RoomCode
+
+	// For practice rooms (solo), also clean up the Redis room state immediately
+	// since no one else needs it.
+	state, err := GlobalRoomManager.GetRoomState(ctx, roomID)
+	if err == nil && state.RoomType == geonerd.RoomTypePractice {
+		_ = GlobalRoomManager.Engine.CleanupRoom(ctx, roomID)
+	}
+
 	GlobalRoomManager.RemoveClientFromRoom(roomID, c.Client.ID)
 	GlobalRoomManager.BroadcastToRoom(roomID, "PLAYER_LEFT", map[string]interface{}{
 		"uid":      c.Client.ID,

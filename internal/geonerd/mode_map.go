@@ -12,8 +12,6 @@ import (
 type MapMode struct {
 	// Countries provides country data for options.
 	Countries *CountryCatalog
-	// Regions provides GeoJSON regions for question generation.
-	Regions *MapRegionCatalog
 	// RNG provides randomness for question generation.
 	RNG *rand.Rand
 }
@@ -29,24 +27,18 @@ func (m *MapMode) Name() string {
 }
 
 // Generate creates a map region question.
+// Instead of sending raw GeoJSON, we send the country code so the frontend
+// can highlight it on a full world map loaded from a CDN dataset.
 func (m *MapMode) Generate(ctx context.Context, difficulty float64) (Question, error) {
 	_ = ctx
 	if m.RNG == nil {
 		m.RNG = rand.New(rand.NewSource(time.Now().UnixNano()))
 	}
 
-	region, err := m.Regions.RandomRegion(m.RNG)
+	// Pick a random country
+	correct, err := m.Countries.RandomCountry(m.RNG)
 	if err != nil {
 		return Question{}, err
-	}
-
-	// Create options with the correct country plus distractors.
-	correct := Country{Code: region.CountryCode, Name: region.CountryCode}
-	for _, c := range m.Countries.Countries {
-		if strings.EqualFold(c.Code, region.CountryCode) {
-			correct = c
-			break
-		}
 	}
 
 	options := make([]Country, 0, 4)
@@ -69,9 +61,8 @@ func (m *MapMode) Generate(ctx context.Context, difficulty float64) (Question, e
 	})
 
 	payload := map[string]interface{}{
-		"region_id":     region.ID,
-		"region_geojson": region.GeoJSON,
-		"options":       options,
+		"highlight_code": strings.ToUpper(correct.Code),
+		"options":        options,
 	}
 
 	payloadJSON, err := json.Marshal(payload)
@@ -82,7 +73,7 @@ func (m *MapMode) Generate(ctx context.Context, difficulty float64) (Question, e
 	nowMs := time.Now().UnixMilli()
 
 	return Question{
-		ID:            "map-" + region.ID,
+		ID:            "map-" + correct.Code,
 		ModeID:        m.ID(),
 		Payload:       payloadJSON,
 		AnswerKey:     strings.ToLower(correct.Code),
@@ -100,7 +91,7 @@ func (m *MapMode) Validate(question Question, answer string) (bool, string) {
 
 // TimeLimitMs returns a time limit based on difficulty.
 func (m *MapMode) TimeLimitMs(difficulty float64) int64 {
-	return int64(12000 + (difficulty-1.0)*1000)
+	return int64(15000 + (difficulty-1.0)*1000)
 }
 
 // ScoreWeight returns the scoring multiplier for this mode.

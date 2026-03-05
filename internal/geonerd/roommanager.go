@@ -18,12 +18,23 @@ type RoomManager struct {
 	Engine  *Engine
 	Mu      sync.RWMutex
 	Streams map[string]map[string]*models.Client // RoomID -> UID -> Client
+
+	// Ready-up system
+	ReadyPlayers  map[string]map[string]bool // RoomID -> UID -> ready
+	CountdownStop map[string]chan struct{}   // RoomID -> stop channel for active countdown
+
+	// GameOverProcessed tracks rooms where HandleGameOver has already run.
+	// Prevents double ELO computation if multiple goroutines race to complete.
+	GameOverProcessed map[string]bool
 }
 
 func NewRoomManager(engine *Engine) *RoomManager {
 	return &RoomManager{
-		Engine:  engine,
-		Streams: make(map[string]map[string]*models.Client),
+		Engine:            engine,
+		Streams:           make(map[string]map[string]*models.Client),
+		ReadyPlayers:      make(map[string]map[string]bool),
+		CountdownStop:     make(map[string]chan struct{}),
+		GameOverProcessed: make(map[string]bool),
 	}
 }
 
@@ -42,13 +53,315 @@ func (rm *RoomManager) AddClientToRoom(roomID string, client *models.Client) {
 // RemoveClientFromRoom removes a client from the in-memory room map.
 func (rm *RoomManager) RemoveClientFromRoom(roomID string, uid string) {
 	rm.Mu.Lock()
-	defer rm.Mu.Unlock()
 	if clients, ok := rm.Streams[roomID]; ok {
+		if client, found := clients[uid]; found {
+			client.RoomCode = "" // clear so the client can join/create again
+		}
 		delete(clients, uid)
 		if len(clients) == 0 {
 			delete(rm.Streams, roomID)
 		}
 	}
+	// Remove from ready set
+	if ready, ok := rm.ReadyPlayers[roomID]; ok {
+		delete(ready, uid)
+		if len(ready) == 0 {
+			delete(rm.ReadyPlayers, roomID)
+		}
+	}
+	// Cancel any active countdown (player left)
+	if stopCh, ok := rm.CountdownStop[roomID]; ok {
+		close(stopCh)
+		delete(rm.CountdownStop, roomID)
+	}
+	rm.Mu.Unlock()
+
+	// Broadcast updated ready state
+	rm.broadcastReadyState(roomID)
+}
+
+// HandleCompetitiveDisconnect handles an instant competitive disconnect penalty.
+// The disconnected player gets -10 rating, the opponent gets +5, and the game ends immediately.
+func (rm *RoomManager) HandleCompetitiveDisconnect(ctx context.Context, roomID string, disconnectedUID string) {
+	// Mark all players as finished so the room completes
+	uids, err := rm.Engine.Repo.PlayerUIDs(ctx, roomID)
+	if err != nil {
+		log.Printf("[RoomManager] HandleCompetitiveDisconnect: failed to get player UIDs for room %s: %v", roomID, err)
+		return
+	}
+	for _, uid := range uids {
+		_ = rm.Engine.Repo.MarkPlayerFinished(ctx, roomID, uid)
+	}
+
+	// Transition room to completed
+	completed, err := rm.Engine.CheckRoomCompletion(ctx, roomID)
+	if err != nil {
+		log.Printf("[RoomManager] HandleCompetitiveDisconnect: completion check error: %v", err)
+		return
+	}
+	if !completed {
+		log.Printf("[RoomManager] HandleCompetitiveDisconnect: room %s did not complete (already completed?)", roomID)
+		return
+	}
+
+	// Apply disconnect penalty instead of normal ELO
+	// Disconnected player: -10, Opponent: +5
+	var opponentUID string
+	for _, uid := range uids {
+		if uid != disconnectedUID {
+			opponentUID = uid
+			break
+		}
+	}
+
+	if opponentUID == "" {
+		log.Printf("[RoomManager] HandleCompetitiveDisconnect: no opponent found in room %s", roomID)
+		// Still run HandleGameOver for cleanup, but skip penalty
+		rm.HandleGameOver(ctx, roomID)
+		return
+	}
+
+	// Fetch current ratings
+	disconnectedUser, err := data.GetUserByUID(ctx, disconnectedUID)
+	if err != nil {
+		log.Printf("[RoomManager] HandleCompetitiveDisconnect: failed to get user %s: %v", disconnectedUID, err)
+		rm.HandleGameOver(ctx, roomID)
+		return
+	}
+	opponentUser, err := data.GetUserByUID(ctx, opponentUID)
+	if err != nil {
+		log.Printf("[RoomManager] HandleCompetitiveDisconnect: failed to get user %s: %v", opponentUID, err)
+		rm.HandleGameOver(ctx, roomID)
+		return
+	}
+
+	newDisconnectedRating := disconnectedUser.Rating - 10
+	if newDisconnectedRating < 0 {
+		newDisconnectedRating = 0
+	}
+	newOpponentRating := opponentUser.Rating + 5
+
+	// Update MongoDB ratings
+	_ = data.UpdateRating(ctx, disconnectedUID, newDisconnectedRating, "loss")
+	_ = data.UpdateRating(ctx, opponentUID, newOpponentRating, "win")
+
+	// Get scores and names for game over payload
+	scores, _ := rm.Engine.GetRoomScores(ctx, roomID)
+	names, _ := data.GetUsernamesByUIDs(ctx, []string{disconnectedUID, opponentUID})
+
+	type ScoreEntry struct {
+		UID      string `json:"uid"`
+		Username string `json:"username"`
+		Score    int64  `json:"score"`
+	}
+
+	var scoreboard []ScoreEntry
+	for uid, score := range scores {
+		scoreboard = append(scoreboard, ScoreEntry{UID: uid, Username: names[uid], Score: score})
+	}
+
+	state, _ := rm.Engine.Repo.GetRoomState(ctx, roomID)
+
+	gameOverPayload := map[string]interface{}{
+		"room_id":          roomID,
+		"room_type":        string(state.RoomType),
+		"scoreboard":       scoreboard,
+		"names":            names,
+		"disconnect":       true,
+		"disconnected_uid": disconnectedUID,
+		"elo": map[string]interface{}{
+			"winner":      opponentUID,
+			"winner_name": names[opponentUID],
+			disconnectedUID: map[string]interface{}{
+				"username":      names[disconnectedUID],
+				"rating_before": disconnectedUser.Rating,
+				"rating_after":  newDisconnectedRating,
+				"rating_change": newDisconnectedRating - disconnectedUser.Rating,
+			},
+			opponentUID: map[string]interface{}{
+				"username":      names[opponentUID],
+				"rating_before": opponentUser.Rating,
+				"rating_after":  newOpponentRating,
+				"rating_change": newOpponentRating - opponentUser.Rating,
+			},
+		},
+	}
+
+	// Mark GameOverProcessed so HandleGameOver won't double-process
+	rm.Mu.Lock()
+	rm.GameOverProcessed[roomID] = true
+	rm.Mu.Unlock()
+
+	rm.BroadcastToRoom(roomID, "GAME_OVER", gameOverPayload)
+
+	// Save match history
+	_ = data.SaveMatchHistory(ctx, models.MatchHistory{
+		RoomID:              roomID,
+		Player1UID:          disconnectedUID,
+		Player2UID:          opponentUID,
+		Player1Score:        scores[disconnectedUID],
+		Player2Score:        scores[opponentUID],
+		Player1RatingBefore: disconnectedUser.Rating,
+		Player1RatingAfter:  newDisconnectedRating,
+		Player2RatingBefore: opponentUser.Rating,
+		Player2RatingAfter:  newOpponentRating,
+		WinnerUID:           opponentUID,
+		StartedAt:           time.Now(),
+		FinishedAt:          time.Now(),
+	})
+
+	// Schedule cleanup
+	go func() {
+		time.Sleep(30 * time.Second)
+		_ = rm.Engine.CleanupRoom(context.Background(), roomID)
+		rm.Mu.Lock()
+		delete(rm.Streams, roomID)
+		delete(rm.GameOverProcessed, roomID)
+		rm.Mu.Unlock()
+	}()
+
+	log.Printf("[RoomManager] Competitive disconnect: %s disconnected from room %s. %s(%d→%d) %s(%d→%d)",
+		disconnectedUID, roomID,
+		disconnectedUID, disconnectedUser.Rating, newDisconnectedRating,
+		opponentUID, opponentUser.Rating, newOpponentRating)
+}
+
+// ToggleReady toggles a player's ready state and checks if countdown should start.
+func (rm *RoomManager) ToggleReady(roomID string, uid string) bool {
+	rm.Mu.Lock()
+	if _, ok := rm.ReadyPlayers[roomID]; !ok {
+		rm.ReadyPlayers[roomID] = make(map[string]bool)
+	}
+	// Toggle
+	rm.ReadyPlayers[roomID][uid] = !rm.ReadyPlayers[roomID][uid]
+	if !rm.ReadyPlayers[roomID][uid] {
+		delete(rm.ReadyPlayers[roomID], uid)
+	}
+	isReady := rm.ReadyPlayers[roomID][uid]
+
+	// Check if all conditions met for countdown
+	playerCount := 0
+	if clients, ok := rm.Streams[roomID]; ok {
+		playerCount = len(clients)
+	}
+	readyCount := len(rm.ReadyPlayers[roomID])
+	allReady := playerCount >= 2 && readyCount >= playerCount
+
+	// If someone unreadied, cancel active countdown
+	if !allReady {
+		if stopCh, ok := rm.CountdownStop[roomID]; ok {
+			close(stopCh)
+			delete(rm.CountdownStop, roomID)
+		}
+	}
+	rm.Mu.Unlock()
+
+	// Broadcast updated ready state
+	rm.broadcastReadyState(roomID)
+
+	// Start countdown if all ready
+	if allReady {
+		rm.startLobbyCountdown(roomID)
+	}
+
+	return isReady
+}
+
+// HandlePlayerDisconnect handles a player disconnecting (cancels countdown, removes ready).
+func (rm *RoomManager) HandlePlayerDisconnect(roomID string, uid string) {
+	rm.Mu.Lock()
+	if ready, ok := rm.ReadyPlayers[roomID]; ok {
+		delete(ready, uid)
+	}
+	// Cancel countdown
+	if stopCh, ok := rm.CountdownStop[roomID]; ok {
+		close(stopCh)
+		delete(rm.CountdownStop, roomID)
+	}
+	rm.Mu.Unlock()
+
+	rm.broadcastReadyState(roomID)
+}
+
+// broadcastReadyState sends the current ready state to all clients in the room.
+func (rm *RoomManager) broadcastReadyState(roomID string) {
+	rm.Mu.RLock()
+	ready := make(map[string]bool)
+	if r, ok := rm.ReadyPlayers[roomID]; ok {
+		for uid, v := range r {
+			ready[uid] = v
+		}
+	}
+	playerCount := 0
+	playerNames := make(map[string]string) // UID -> username
+	if clients, ok := rm.Streams[roomID]; ok {
+		playerCount = len(clients)
+		for uid, client := range clients {
+			playerNames[uid] = client.Username
+		}
+	}
+	rm.Mu.RUnlock()
+
+	readyCount := 0
+	for _, v := range ready {
+		if v {
+			readyCount++
+		}
+	}
+
+	rm.BroadcastToRoom(roomID, "READY_STATE", map[string]interface{}{
+		"ready_players": ready,
+		"player_names":  playerNames,
+		"ready_count":   readyCount,
+		"player_count":  playerCount,
+		"all_ready":     playerCount >= 2 && readyCount >= playerCount,
+	})
+}
+
+// startLobbyCountdown starts a 10-second countdown. If not cancelled, starts the game.
+func (rm *RoomManager) startLobbyCountdown(roomID string) {
+	rm.Mu.Lock()
+	// Cancel any existing countdown first
+	if stopCh, ok := rm.CountdownStop[roomID]; ok {
+		close(stopCh)
+	}
+	stopCh := make(chan struct{})
+	rm.CountdownStop[roomID] = stopCh
+	rm.Mu.Unlock()
+
+	go func() {
+		for i := 10; i > 0; i-- {
+			select {
+			case <-stopCh:
+				// Countdown cancelled
+				rm.BroadcastToRoom(roomID, "LOBBY_COUNTDOWN", map[string]interface{}{
+					"seconds":   0,
+					"cancelled": true,
+				})
+				log.Printf("[RoomManager] Countdown cancelled for room %s", roomID)
+				return
+			case <-time.After(1 * time.Second):
+				rm.BroadcastToRoom(roomID, "LOBBY_COUNTDOWN", map[string]interface{}{
+					"seconds":   i - 1,
+					"cancelled": false,
+				})
+			}
+		}
+
+		// Countdown finished — start the game
+		rm.Mu.Lock()
+		delete(rm.CountdownStop, roomID)
+		rm.Mu.Unlock()
+
+		if err := rm.StartGame(roomID); err != nil {
+			log.Printf("[RoomManager] Failed to start game after countdown for room %s: %v", roomID, err)
+			rm.BroadcastToRoom(roomID, "error", map[string]string{
+				"message": "failed to start game: " + err.Error(),
+			})
+		} else {
+			log.Printf("[RoomManager] Game started after countdown for room %s", roomID)
+		}
+	}()
 }
 
 // BroadcastToRoom sends a JSON message to all connected clients in the room.
@@ -136,9 +449,13 @@ func (rm *RoomManager) StartGame(roomID string) error {
 		return err
 	}
 
-	// Set a room-level deadline (e.g. 10 min max game duration)
-	deadline := nowMs + int64(state.QuestionsPerGame)*15000 + 60000
-	_ = rm.Engine.Repo.SetRoomDeadline(ctx, roomID, deadline)
+	// Set a room-level deadline (safety net for competitive/finite games).
+	// Practice/infinite rooms (QuestionsPerGame == 0) have no deadline —
+	// they are cleaned up when the player leaves.
+	if state.QuestionsPerGame > 0 {
+		deadline := nowMs + int64(state.QuestionsPerGame)*15000 + 60000
+		_ = rm.Engine.Repo.SetRoomDeadline(ctx, roomID, deadline)
+	}
 
 	// Initialize player states and send first question
 	rm.Mu.RLock()
@@ -246,7 +563,17 @@ func (rm *RoomManager) HandleAnswer(ctx context.Context, sub AnswerSubmission, c
 }
 
 // HandleGameOver processes end-of-game: broadcasts scores, handles ELO for competitive.
+// Guarded: only runs once per room to prevent double ELO computation.
 func (rm *RoomManager) HandleGameOver(ctx context.Context, roomID string) {
+	rm.Mu.Lock()
+	if rm.GameOverProcessed[roomID] {
+		rm.Mu.Unlock()
+		log.Printf("[RoomManager] HandleGameOver already processed for room %s, skipping", roomID)
+		return
+	}
+	rm.GameOverProcessed[roomID] = true
+	rm.Mu.Unlock()
+
 	state, err := rm.Engine.Repo.GetRoomState(ctx, roomID)
 	if err != nil {
 		return
@@ -296,6 +623,7 @@ func (rm *RoomManager) HandleGameOver(ctx context.Context, roomID string) {
 		_ = rm.Engine.CleanupRoom(context.Background(), roomID)
 		rm.Mu.Lock()
 		delete(rm.Streams, roomID)
+		delete(rm.GameOverProcessed, roomID)
 		rm.Mu.Unlock()
 	}()
 
@@ -396,6 +724,50 @@ func (rm *RoomManager) handleCompetitiveResult(ctx context.Context, roomID strin
 
 	log.Printf("[RoomManager] Competitive match %s: %s(%d→%d) vs %s(%d→%d), winner=%s",
 		roomID, p1UID, p1User.Rating, newP1Rating, p2UID, p2User.Rating, newP2Rating, winnerUID)
+}
+
+// HandleDueRoomsWithGameOver pops expired rooms and, for competitive rooms that
+// are still in_round, triggers HandleGameOver so ELO is computed and scores are
+// broadcast. This is a safety net for games where the disconnect timeout didn't
+// fire (e.g. both players disconnected).
+func (rm *RoomManager) HandleDueRoomsWithGameOver(ctx context.Context, limit int64) ([]string, error) {
+	dueRooms, err := rm.Engine.Repo.PopDueRooms(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+
+	closed := make([]string, 0, len(dueRooms))
+	for _, roomID := range dueRooms {
+		state, err := rm.Engine.Repo.GetRoomState(ctx, roomID)
+		if err != nil {
+			continue
+		}
+
+		if state.Phase == RoomPhaseInRound {
+			// Mark all unfinished players as finished
+			uids, _ := rm.Engine.Repo.PlayerUIDs(ctx, roomID)
+			for _, uid := range uids {
+				_ = rm.Engine.Repo.MarkPlayerFinished(ctx, roomID, uid)
+			}
+			// Transition to completed
+			state.Phase = RoomPhaseCompleted
+			state.LastActivityMs, _ = rm.Engine.Repo.NowMs(ctx)
+			_ = rm.Engine.Repo.UpdateRoomState(ctx, state, rm.Engine.Config.RoomTTLSeconds)
+			_ = rm.Engine.Repo.ClearRoomDeadline(ctx, roomID)
+
+			// Fire game over (computes ELO, broadcasts scores)
+			rm.HandleGameOver(ctx, roomID)
+		} else {
+			state.Phase = RoomPhaseCompleted
+			state.LastActivityMs, _ = rm.Engine.Repo.NowMs(ctx)
+			_ = rm.Engine.Repo.UpdateRoomState(ctx, state, rm.Engine.Config.RoomTTLSeconds)
+			_ = rm.Engine.Repo.ClearRoomDeadline(ctx, roomID)
+		}
+
+		closed = append(closed, roomID)
+	}
+
+	return closed, nil
 }
 
 // GetActiveRoomsList returns a snapshot of all active room info for the rooms browser.

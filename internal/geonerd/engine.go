@@ -32,7 +32,9 @@ func NewEngine(rdb *redis.Client, config EngineConfig) *Engine {
 
 	modes.Register(&FlagMode{Catalog: catalog, RNG: NewRNG()})
 	modes.Register(&CapitalMode{Countries: catalog, Capitals: NewCapitalCatalog(), RNG: NewRNG()})
-	modes.Register(&MapMode{Countries: catalog, Regions: NewMapRegionCatalog(), RNG: NewRNG()})
+	// MapMode uses a curated subset of countries that render clearly on the 110m world map
+	mapCatalog := NewMapCatalog()
+	modes.Register(&MapMode{Countries: mapCatalog, RNG: NewRNG()})
 
 	if config.QuestionsPerGame == 0 {
 		config = DefaultEngineConfig()
@@ -365,8 +367,8 @@ func (e *Engine) GetClientQuestion(ctx context.Context, roomID string, index int
 
 // SubmitAnswer validates and scores a player's answer atomically.
 func (e *Engine) SubmitAnswer(ctx context.Context, sub AnswerSubmission) (*AnswerResult, error) {
-	// 1. Rate limit: max 2 answers per second per player
-	allowed, _, err := e.RateLimiter.Allow(ctx, sub.UID, "answer", 2, 1)
+	// 1. Rate limit: max 15 answers per 5 seconds per player
+	allowed, _, err := e.RateLimiter.Allow(ctx, sub.UID, "answer", 15, 5)
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +509,20 @@ func (e *Engine) SubmitAnswer(ctx context.Context, sub AnswerSubmission) (*Answe
 // ---------------------------------------------------------------------------
 
 // CheckRoomCompletion checks if all players are finished and transitions the room.
+// Returns true only if the room was just transitioned from in_round → completed.
+// If the room is already completed (e.g. another goroutine got here first), returns false.
 func (e *Engine) CheckRoomCompletion(ctx context.Context, roomID string) (bool, error) {
+	state, err := e.Repo.GetRoomState(ctx, roomID)
+	if err != nil {
+		return false, err
+	}
+
+	// Guard: only transition rooms that are still in_round.
+	// This prevents double-HandleGameOver when multiple goroutines race.
+	if state.Phase != RoomPhaseInRound {
+		return false, nil
+	}
+
 	playerCount, err := e.Repo.PlayerCount(ctx, roomID)
 	if err != nil {
 		return false, err
@@ -518,10 +533,6 @@ func (e *Engine) CheckRoomCompletion(ctx context.Context, roomID string) (bool, 
 	}
 
 	if finishedCount >= playerCount && playerCount > 0 {
-		state, err := e.Repo.GetRoomState(ctx, roomID)
-		if err != nil {
-			return false, err
-		}
 		state.Phase = RoomPhaseCompleted
 		state.LastActivityMs, _ = e.Repo.NowMs(ctx)
 		if err := e.Repo.UpdateRoomState(ctx, state, e.Config.RoomTTLSeconds); err != nil {

@@ -1,106 +1,185 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useEffect, useState } from "react";
 
 interface MapRendererProps {
-  geojson: string;
-  width?: number;
-  height?: number;
+  /** ISO Alpha-2 country code to highlight (e.g. "FR", "US") */
+  highlightCode: string;
 }
 
-interface GeoJSONPolygon {
+// Natural Earth 110m world TopoJSON — small file, fast load
+const WORLD_GEOJSON_URL =
+  "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json";
+
+interface TopoGeometry {
   type: string;
-  coordinates: number[][][];
+  arcs: any[];
+  properties: { name: string };
+  id: string; // ISO 3166-1 numeric code
 }
 
-/**
- * Renders a GeoJSON Polygon/MultiPolygon as an SVG with a world outline backdrop.
- * Projects lon/lat using equirectangular projection.
- */
-export default function MapRenderer({ geojson, width = 400, height = 250 }: MapRendererProps) {
-  const parsed: GeoJSONPolygon | null = useMemo(() => {
-    try {
-      return typeof geojson === "string" ? JSON.parse(geojson) : geojson;
-    } catch {
-      return null;
+// ISO numeric → ISO alpha-2 mapping
+const numericToAlpha2: Record<string, string> = {
+  "004":"AF","008":"AL","012":"DZ","020":"AD","024":"AO","028":"AG","031":"AZ","032":"AR","036":"AU",
+  "040":"AT","044":"BS","048":"BH","050":"BD","051":"AM","052":"BB","056":"BE","060":"BM",
+  "064":"BT","068":"BO","070":"BA","072":"BW","076":"BR","084":"BZ","090":"SB","092":"VG",
+  "096":"BN","100":"BG","104":"MM","108":"BI","112":"BY","116":"KH","120":"CM","124":"CA",
+  "132":"CV","140":"CF","144":"LK","148":"TD","152":"CL","156":"CN","158":"TW","170":"CO",
+  "174":"KM","178":"CG","180":"CD","184":"CK","188":"CR","191":"HR","192":"CU","196":"CY",
+  "203":"CZ","204":"BJ","208":"DK","212":"DM","214":"DO","218":"EC","222":"SV","226":"GQ",
+  "231":"ET","232":"ER","233":"EE","234":"FO","238":"FK","242":"FJ","246":"FI","250":"FR",
+  "254":"GF","258":"PF","262":"DJ","266":"GA","268":"GE","270":"GM","275":"PS","276":"DE",
+  "288":"GH","296":"KI","300":"GR","304":"GL","308":"GD","312":"GP","316":"GU","320":"GT",
+  "324":"GN","328":"GY","332":"HT","336":"VA","340":"HN","344":"HK","348":"HU","352":"IS",
+  "356":"IN","360":"ID","364":"IR","368":"IQ","372":"IE","376":"IL","380":"IT","384":"CI",
+  "388":"JM","392":"JP","398":"KZ","400":"JO","404":"KE","408":"KP","410":"KR","414":"KW",
+  "417":"KG","418":"LA","422":"LB","426":"LS","428":"LV","430":"LR","434":"LY","438":"LI",
+  "440":"LT","442":"LU","450":"MG","454":"MW","458":"MY","462":"MV","466":"ML","470":"MT",
+  "474":"MQ","478":"MR","480":"MU","484":"MX","492":"MC","496":"MN","498":"MD","499":"ME",
+  "504":"MA","508":"MZ","512":"OM","516":"NA","520":"NR","524":"NP","528":"NL","540":"NC",
+  "548":"VU","554":"NZ","558":"NI","562":"NE","566":"NG","570":"NU","578":"NO","586":"PK",
+  "591":"PA","598":"PG","600":"PY","604":"PE","608":"PH","616":"PL","620":"PT","624":"GW",
+  "626":"TL","630":"PR","634":"QA","642":"RO","643":"RU","646":"RW","659":"KN","662":"LC",
+  "670":"VC","674":"SM","678":"ST","682":"SA","686":"SN","688":"RS","694":"SL","702":"SG",
+  "703":"SK","704":"VN","705":"SI","706":"SO","710":"ZA","716":"ZW","720":"YE","724":"ES",
+  "728":"SS","729":"SD","740":"SR","748":"SZ","752":"SE","756":"CH","760":"SY","762":"TJ",
+  "764":"TH","768":"TG","776":"TO","780":"TT","784":"AE","788":"TN","792":"TR","795":"TM",
+  "800":"UG","804":"UA","807":"MK","818":"EG","826":"GB","834":"TZ","840":"US","854":"BF",
+  "858":"UY","860":"UZ","862":"VE","887":"YE","894":"ZM",
+  "-99":"XK","900":"XK",
+};
+
+let worldDataCache: any = null;
+let worldDataPromise: Promise<any> | null = null;
+
+function loadWorldData(): Promise<any> {
+  if (worldDataCache) return Promise.resolve(worldDataCache);
+  if (worldDataPromise) return worldDataPromise;
+  worldDataPromise = fetch(WORLD_GEOJSON_URL)
+    .then((r) => r.json())
+    .then((topo) => {
+      worldDataCache = topo;
+      return topo;
+    });
+  return worldDataPromise;
+}
+
+function decodeArcs(topo: any): number[][][] {
+  const { arcs, transform } = topo;
+  const decoded: number[][][] = [];
+  const scale = transform?.scale || [1, 1];
+  const translate = transform?.translate || [0, 0];
+
+  for (const arc of arcs) {
+    let x = 0, y = 0;
+    const coords: number[][] = [];
+    for (const [dx, dy] of arc) {
+      x += dx;
+      y += dy;
+      coords.push([x * scale[0] + translate[0], y * scale[1] + translate[1]]);
     }
-  }, [geojson]);
+    decoded.push(coords);
+  }
+  return decoded;
+}
+
+function arcToCoords(arcIdx: number, decodedArcs: number[][][]): number[][] {
+  if (arcIdx >= 0) {
+    return decodedArcs[arcIdx];
+  } else {
+    return [...decodedArcs[~arcIdx]].reverse();
+  }
+}
+
+function geometryToRings(geom: TopoGeometry, decodedArcs: number[][][]): number[][][] {
+  const rings: number[][][] = [];
+  if (geom.type === "Polygon") {
+    for (const ring of geom.arcs) {
+      let coords: number[][] = [];
+      for (const arcIdx of ring) {
+        coords = coords.concat(arcToCoords(arcIdx, decodedArcs));
+      }
+      rings.push(coords);
+    }
+  } else if (geom.type === "MultiPolygon") {
+    for (const poly of geom.arcs) {
+      for (const ring of poly) {
+        let coords: number[][] = [];
+        for (const arcIdx of ring) {
+          coords = coords.concat(arcToCoords(arcIdx, decodedArcs));
+        }
+        rings.push(coords);
+      }
+    }
+  }
+  return rings;
+}
+
+// Full equirectangular world map constants
+const W = 960;
+const H = 500;
+
+function project(lon: number, lat: number): [number, number] {
+  const x = ((lon + 180) / 360) * W;
+  const y = ((90 - lat) / 180) * H;
+  return [x, y];
+}
+
+export default function MapRenderer({ highlightCode }: MapRendererProps) {
+  const [worldData, setWorldData] = useState<any>(worldDataCache);
+
+  useEffect(() => {
+    if (!worldDataCache) {
+      loadWorldData().then(setWorldData);
+    }
+  }, []);
 
   const svgContent = useMemo(() => {
-    if (!parsed) return null;
+    if (!worldData) return null;
 
-    // Collect all rings (support Polygon and MultiPolygon)
-    let rings: number[][][] = [];
-    if (parsed.type === "Polygon") {
-      rings = parsed.coordinates;
-    } else if (parsed.type === "MultiPolygon") {
-      for (const poly of (parsed as any).coordinates) {
-        rings = rings.concat(poly);
+    const objects = worldData.objects?.countries;
+    if (!objects) return null;
+
+    const decodedArcs = decodeArcs(worldData);
+    const geometries: TopoGeometry[] = objects.geometries || [];
+
+    const code = highlightCode.toUpperCase();
+
+    // Build paths for all countries
+    const countries: { alpha2: string; paths: string[] }[] = [];
+    for (const g of geometries) {
+      const alpha2 = numericToAlpha2[g.id] || "";
+      const rings = geometryToRings(g, decodedArcs);
+      const paths = rings.map((ring) => {
+        const points = ring.map(([lon, lat]) => project(lon, lat));
+        return points.map(([x, y], i) =>
+          (i === 0 ? `M${x.toFixed(1)},${y.toFixed(1)}` : `L${x.toFixed(1)},${y.toFixed(1)}`)
+        ).join(" ") + " Z";
+      }).filter(p => p.length > 0);
+      if (paths.length > 0) {
+        countries.push({ alpha2, paths });
       }
     }
 
-    if (rings.length === 0) return null;
+    return { countries, code };
+  }, [worldData, highlightCode]);
 
-    // Flatten all points to compute bounding box
-    const allPts = rings.flat();
-    let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
-    for (const [lon, lat] of allPts) {
-      if (lon < minLon) minLon = lon;
-      if (lon > maxLon) maxLon = lon;
-      if (lat < minLat) minLat = lat;
-      if (lat > maxLat) maxLat = lat;
-    }
-
-    // Add 15% padding
-    const lonSpan = maxLon - minLon || 10;
-    const latSpan = maxLat - minLat || 10;
-    const padLon = lonSpan * 0.15;
-    const padLat = latSpan * 0.15;
-    minLon -= padLon;
-    maxLon += padLon;
-    minLat -= padLat;
-    maxLat += padLat;
-
-    const adjustedLonSpan = maxLon - minLon;
-    const adjustedLatSpan = maxLat - minLat;
-
-    // Project: equirectangular (lon → x, lat → y inverted)
-    const project = (lon: number, lat: number): [number, number] => {
-      const x = ((lon - minLon) / adjustedLonSpan) * width;
-      const y = ((maxLat - lat) / adjustedLatSpan) * height; // flip y
-      return [x, y];
-    };
-
-    // Build SVG path strings for each ring
-    const paths = rings.map((ring) => {
-      const points = ring.map(([lon, lat]) => project(lon, lat));
-      return points.map(([x, y], i) => (i === 0 ? `M${x},${y}` : `L${x},${y}`)).join(" ") + " Z";
-    });
-
-    // Draw grid lines
-    const gridLines: string[] = [];
-    const lonStep = Math.max(1, Math.round(adjustedLonSpan / 8));
-    const latStep = Math.max(1, Math.round(adjustedLatSpan / 6));
-
-    for (let lon = Math.ceil(minLon); lon <= Math.floor(maxLon); lon += lonStep) {
-      const [x1, y1] = project(lon, minLat);
-      const [x2, y2] = project(lon, maxLat);
-      gridLines.push(`M${x1},${y1} L${x2},${y2}`);
-    }
-    for (let lat = Math.ceil(minLat); lat <= Math.floor(maxLat); lat += latStep) {
-      const [x1, y1] = project(minLon, lat);
-      const [x2, y2] = project(maxLon, lat);
-      gridLines.push(`M${x1},${y1} L${x2},${y2}`);
-    }
-
-    return { paths, gridLines };
-  }, [parsed, width, height]);
+  if (!worldData) {
+    return (
+      <div
+        className="flex items-center justify-center rounded-xl border animate-pulse w-full"
+        style={{ aspectRatio: `${W}/${H}`, backgroundColor: "#1e293b", borderColor: "var(--border)" }}
+      >
+        <span style={{ color: "var(--text-muted)" }}>🗺️ Loading map...</span>
+      </div>
+    );
+  }
 
   if (!svgContent) {
     return (
       <div
-        className="flex items-center justify-center rounded-lg border"
-        style={{ width, height, backgroundColor: "var(--bg-card)", borderColor: "var(--border)" }}
+        className="flex items-center justify-center rounded-xl border w-full"
+        style={{ aspectRatio: `${W}/${H}`, backgroundColor: "#1e293b", borderColor: "var(--border)" }}
       >
         <span style={{ color: "var(--text-muted)" }}>🗺️ Map unavailable</span>
       </div>
@@ -109,50 +188,59 @@ export default function MapRenderer({ geojson, width = 400, height = 250 }: MapR
 
   return (
     <svg
-      width={width}
-      height={height}
-      viewBox={`0 0 ${width} ${height}`}
-      className="mx-auto rounded-lg border"
-      style={{ backgroundColor: "#1e293b", borderColor: "var(--border)" }}
+      width="100%"
+      viewBox={`0 0 ${W} ${H}`}
+      className="rounded-xl border w-full"
+      style={{ backgroundColor: "#0f172a", borderColor: "var(--border)" }}
     >
-      {/* Grid */}
-      {svgContent.gridLines.map((d, i) => (
-        <path key={`g${i}`} d={d} stroke="#334155" strokeWidth="0.5" fill="none" opacity="0.4" />
-      ))}
+      <rect x="0" y="0" width={W} height={H} fill="#0f172a" />
 
-      {/* Country highlight */}
-      {svgContent.paths.map((d, i) => (
-        <path
-          key={i}
-          d={d}
-          fill="rgba(74, 222, 128, 0.35)"
-          stroke="#4ade80"
-          strokeWidth="2"
-          strokeLinejoin="round"
-        />
-      ))}
+      {/* Background countries */}
+      {svgContent.countries.map((c, ci) => {
+        if (c.alpha2 === svgContent.code) return null;
+        return c.paths.map((d, pi) => (
+          <path
+            key={`${ci}-${pi}`}
+            d={d}
+            fill="#1e293b"
+            stroke="#334155"
+            strokeWidth={0.5}
+            opacity={0.7}
+          />
+        ));
+      })}
 
-      {/* Subtle glow effect */}
-      <defs>
-        <filter id="glow">
-          <feGaussianBlur stdDeviation="3" result="blur" />
-          <feMerge>
-            <feMergeNode in="blur" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
-      </defs>
-      {svgContent.paths.map((d, i) => (
-        <path
-          key={`glow-${i}`}
-          d={d}
-          fill="none"
-          stroke="#4ade80"
-          strokeWidth="1"
-          opacity="0.5"
-          filter="url(#glow)"
-        />
-      ))}
+      {/* Highlighted country — glow layer */}
+      {svgContent.countries
+        .filter((c) => c.alpha2 === svgContent.code)
+        .flatMap((c, ci) =>
+          c.paths.map((d, pi) => (
+            <path
+              key={`glow-${ci}-${pi}`}
+              d={d}
+              fill="none"
+              stroke="#4ade80"
+              strokeWidth={5}
+              opacity={0.3}
+            />
+          ))
+        )}
+
+      {/* Highlighted country — solid fill */}
+      {svgContent.countries
+        .filter((c) => c.alpha2 === svgContent.code)
+        .flatMap((c, ci) =>
+          c.paths.map((d, pi) => (
+            <path
+              key={`hl-${ci}-${pi}`}
+              d={d}
+              fill="#4ade80"
+              stroke="#22c55e"
+              strokeWidth={1.5}
+              opacity={1}
+            />
+          ))
+        )}
     </svg>
   );
 }

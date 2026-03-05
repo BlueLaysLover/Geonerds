@@ -181,13 +181,6 @@ export default function LoginPage() {
             </button>
           </div>
         </div>
-
-        {/* Footer */}
-        <div className="mt-6 text-center">
-          <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-            🏳️ Flags · 🏛️ Capitals · 🗺️ Maps · ⚔️ Competitive 1v1
-          </p>
-        </div>
       </div>
     </div>
   );
