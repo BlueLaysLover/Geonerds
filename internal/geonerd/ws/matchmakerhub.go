@@ -172,6 +172,7 @@ func (m *MatchmakerHub) TryMatchCompetitive(ctx context.Context) (*geonerd.RoomS
 }
 
 // Run polls queues periodically for matchmaking.
+// Only competitive mode uses matchmaking. Practice is solo (start_practice handler).
 func (m *MatchmakerHub) Run() {
 	log.Println("[Matchmaker] Running...")
 	ticker := time.NewTicker(2 * time.Second)
@@ -180,14 +181,7 @@ func (m *MatchmakerHub) Run() {
 	for range ticker.C {
 		ctx := context.Background()
 
-		// Practice modes
-		for _, modeID := range m.Engine.Modes.AllIDs() {
-			if _, err := m.TryMatchPractice(ctx, modeID); err != nil {
-				log.Printf("[Matchmaker] practice match error for %s: %v", modeID, err)
-			}
-		}
-
-		// Competitive 1v1
+		// Competitive 1v1 only
 		if _, err := m.TryMatchCompetitive(ctx); err != nil {
 			log.Printf("[Matchmaker] competitive match error: %v", err)
 		}
