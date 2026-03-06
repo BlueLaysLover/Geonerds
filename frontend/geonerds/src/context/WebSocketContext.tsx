@@ -24,6 +24,12 @@ interface WebSocketContextType {
   onlineUsers: OnlineUser[];
   /** True when the user is in an active competitive game (lobby/playing). Blocks all navigation. */
   competitiveLocked: boolean;
+  /**
+   * Immediately unlock competitive navigation on the client.
+   * Use when the user intentionally cancels/leaves and you don't want the guard
+   * to bounce them back to /competitive while the server response is in-flight.
+   */
+  unlockCompetitive: () => void;
 }
 
 const WebSocketContext = createContext<WebSocketContextType>({
@@ -33,6 +39,7 @@ const WebSocketContext = createContext<WebSocketContextType>({
   subscribe: () => () => {},
   onlineUsers: [],
   competitiveLocked: false,
+  unlockCompetitive: () => {},
 });
 
 export function WebSocketProvider({ children }: { children: React.ReactNode }) {
@@ -160,8 +167,12 @@ export function WebSocketProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const unlockCompetitive = useCallback(() => {
+    setCompetitiveLocked(false);
+  }, []);
+
   return (
-    <WebSocketContext.Provider value={{ connected, send, lastMessage, subscribe, onlineUsers, competitiveLocked }}>
+    <WebSocketContext.Provider value={{ connected, send, lastMessage, subscribe, onlineUsers, competitiveLocked, unlockCompetitive }}>
       {children}
     </WebSocketContext.Provider>
   );

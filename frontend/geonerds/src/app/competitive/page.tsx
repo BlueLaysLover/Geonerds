@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
+import { useWebSocket } from "@/context/WebSocketContext";
 import { useGame } from "@/hooks/useGame";
 import Navbar from "@/components/Navbar";
 import QuestionDisplay from "@/components/QuestionDisplay";
@@ -12,6 +13,7 @@ import ChatPanel from "@/components/ChatPanel";
 export default function CompetitivePage() {
   const router = useRouter();
   const { uid, user, isLoggedIn } = useAuth();
+  const { unlockCompetitive } = useWebSocket();
   const game = useGame();
 
   useEffect(() => {
@@ -90,7 +92,13 @@ export default function CompetitivePage() {
               <div className="w-2 h-2 rounded-full animate-bounce" style={{ backgroundColor: "var(--gold)", animationDelay: "300ms" }} />
             </div>
             <button
-              onClick={() => { game.leaveQueue(); router.push("/dashboard"); }}
+              onClick={() => {
+                // Prevent CompetitiveGuard from immediately bouncing back to /competitive
+                // while the server processes the leave_matchmaking request.
+                unlockCompetitive();
+                game.leaveQueue();
+                router.push("/dashboard");
+              }}
               className="px-6 py-2 rounded-lg text-sm cursor-pointer border"
               style={{ backgroundColor: "transparent", borderColor: "var(--border)", color: "var(--text-secondary)" }}
             >

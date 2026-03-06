@@ -107,8 +107,9 @@ func RegisterRoutes(mux *http.ServeMux) {
 // e.g. ALLOWED_ORIGINS=https://geonerds.vercel.app,https://www.geonerds.com
 func getAllowedOrigins() map[string]bool {
 	origins := map[string]bool{
-		"http://localhost:3000": true,
-		"http://localhost:8080": true,
+		"http://localhost:3000":       true,
+		"http://localhost:8080":       true,
+		"https://geonerds.vercel.app": true,
 	}
 	extra := os.Getenv("ALLOWED_ORIGINS")
 	if extra != "" {

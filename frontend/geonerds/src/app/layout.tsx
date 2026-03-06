@@ -10,7 +10,7 @@ import Footer from "../components/Footer";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "GeoNerds — Geography Quiz Battles",
+  title: "GeoNerds | Geography Quiz Battles",
   description: "Challenge players worldwide in real-time geography quiz battles. Flags, capitals, maps and more.",
 };
 
