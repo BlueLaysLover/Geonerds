@@ -97,7 +97,7 @@ function PlayContent() {
             {/* Quit button */}
             <div className="flex justify-between items-center mb-4">
               <h2 className="text-sm font-semibold" style={{ color: "var(--text-muted)" }}>
-                {modeLabels[mode] || mode} — Solo Practice
+                {modeLabels[mode] || mode} : Solo Practice
               </h2>
               <button
                 onClick={handleQuit}

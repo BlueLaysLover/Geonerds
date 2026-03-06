@@ -681,7 +681,7 @@ export default function RoomsPage() {
               Create a Room
             </h2>
             <p className="text-xs mb-6" style={{ color: "var(--text-muted)" }}>
-              Only practice modes — competitive matches use matchmaking
+              Only practice modes : competitive matches use matchmaking
             </p>
 
             {/* Mode selector */}
