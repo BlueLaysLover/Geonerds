@@ -113,7 +113,7 @@ export default function CompetitivePage() {
             <div className="text-4xl mb-4">⚔️</div>
             <h2 className="text-xl font-bold mb-2" style={{ color: "var(--gold)" }}>Opponent Found!</h2>
             <p className="text-sm mb-2" style={{ color: "var(--text-muted)" }}>
-              Ranked 1v1 — Mixed Modes
+              Ranked 1v1 : Mixed Modes
             </p>
             <p className="text-sm" style={{ color: "var(--accent)" }}>
               Match starting in 3 seconds...

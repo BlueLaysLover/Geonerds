@@ -16,8 +16,9 @@ export default function Footer() {
         🏳️ Flags · 🏛️ Capitals · 🗺️ Maps · ⚔️ Competitive 1v1
       </p>
       <p className="text-xs mt-1.5" style={{ color: "var(--text-muted)" }}>
-        Made by <a href="https://x.com/bluelayslover" target="_blank" rel="noopener noreferrer" className="font-semibold no-underline hover:underline" style={{ color: "var(--accent)" }}>BlueLaysLover</a>
+        Made by <a href="https://www.bluelayslover.tech/" target="_blank" rel="noopener noreferrer" className="font-semibold no-underline hover:underline" style={{ color: "var(--accent)" }}>BlueLaysLover</a>
       </p>
     </footer>
   );
 }
+
